@@ -15,6 +15,7 @@
 #define INPUT_PULLUP 5
 #define OUTPUT 3
 #define PI 3.1415926535897932
+#define constrain(x, low, high) ((x) < (low) ? (low) : (x) > (high) ? (high) : (x))
 typedef uint8_t byte;
 
 int digitalRead(int pin);

@@ -32,6 +32,11 @@ public:
     // Dépose une commande manuelle dans la file. Retourne false si la file est pleine.
     static bool requestCommand(DoorCommand cmd);
 
+    // Mode automatique, conservé en NVS. Désactivé, seules les commandes
+    // manuelles pilotent la porte ; les sécurités du moteur restent actives.
+    static bool isAutoMode();
+    static void setAutoMode(bool enabled);
+
     static void doorControlTask(void *parameter);
 
     static bool getIsDoorMoving();
@@ -60,6 +65,7 @@ private:
     static volatile bool previousDoorDirectionUp;
     static volatile bool limitSwitchFault;
     static volatile bool timeUnknown;
+    static volatile bool autoMode;
     static volatile uint8_t movementFailureCount;
     static volatile uint8_t autoMoveCount;
 
@@ -67,6 +73,7 @@ private:
     static bool manualOverride;
     static unsigned long manualOverrideSince;
     static bool automaticMove;
+    static bool releasing; // Réouverture après une fermeture bloquée
     static unsigned long lastButtonPressTimestamp;
     static unsigned long doorMovementStartTimestamp;
     static unsigned long lastMotorStopTimestamp;

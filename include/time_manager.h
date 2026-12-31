@@ -19,6 +19,7 @@
 // Bornes des décalages configurables (minutes)
 static const int TIME_OFFSET_MIN = -120;
 static const int TIME_OFFSET_MAX = 120;
+static const int MIN_OPENING_MAX = 11 * 60 + 59;
 
 class TimeManager {
 public:
@@ -36,6 +37,10 @@ public:
     static void setSunriseOffset(int minutes);
     static void setSunsetOffset(int minutes);
 
+    // Heure avant laquelle la porte n'ouvre pas, en minutes (0 = désactivé)
+    static int getMinOpening();
+    static void setMinOpening(int minutes);
+
     static void updateTimeTask(void *parameter);
     static void calculateSunriseSunsetTask(void *parameter);
     static void formatTime(int timeInMinutes, char *buffer, size_t size);
@@ -50,5 +55,6 @@ private:
     static volatile int rawSunsetMinutes;
     static volatile int sunriseOffsetMinutes;
     static volatile int sunsetOffsetMinutes;
+    static volatile int minOpeningMinutes;
     static volatile bool rtcAvailable;
 };

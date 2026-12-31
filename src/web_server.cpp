@@ -98,6 +98,7 @@ footer{margin:20px;text-align:center;color:#888;font-size:.85em}
 <div class='status'><b>Fin de course haut :</b> <span id='limitUpper'>?</span> | <b>Fin de course bas :</b> <span id='limitLower'>?</span></div>
 <div class='status'><b>Bouton poussoir :</b> <span id='buttonState'>?</span></div>
 <div class='status'><b>Ouverture :</b> <span id='sunrise'>?</span> (<span id='sunriseOffset'>?</span> min) | <b>Fermeture :</b> <span id='sunset'>?</span> (<span id='sunsetOffset'>?</span> min)</div>
+<div class='status'><b>Mode :</b> <span id='mode'>?</span> <button onclick="cmd(document.getElementById('mode').textContent=='automatique'?'MANUAL':'AUTO')">Changer</button></div>
 <div class='status'><b>MQTT :</b> <span id='mqtt'>?</span> | <b>RSSI WiFi :</b> <span id='wifiRssi'>?</span> dBm</div>
 <div class='status'><b>Uptime :</b> <span id='uptime'>?</span> s</div>
 <div class='status'><b>Dernier evenement :</b> <span id='lastEvent'>?</span></div>
@@ -224,7 +225,7 @@ void WebServerManager::setupRoutes() {
                  "\"limitLower\":\"%s\",\"buttonState\":\"%s\",\"wifiRssi\":\"%d\","
                  "\"uptime\":\"%llu\",\"lastEvent\":\"%s\",\"alert\":\"%s\","
                  "\"firmware\":\"%s\",\"mqtt\":\"%s\",\"sunrise\":\"%s\",\"sunset\":\"%s\","
-                 "\"sunriseOffset\":\"%+d\",\"sunsetOffset\":\"%+d\"}",
+                 "\"sunriseOffset\":\"%+d\",\"sunsetOffset\":\"%+d\",\"mode\":\"%s\"}",
                  DoorController::getIsDoorMoving() ? "MOVING" : "STOPPED",
                  DoorController::getDoorPosition(),
                  upper == LOW ? "ON" : "OFF",
@@ -238,7 +239,8 @@ void WebServerManager::setupRoutes() {
                  MQTTManager::isConnected() ? "connecte" : "deconnecte",
                  sunrise, sunset,
                  TimeManager::getSunriseOffset(),
-                 TimeManager::getSunsetOffset());
+                 TimeManager::getSunsetOffset(),
+                 DoorController::isAutoMode() ? "automatique" : "manuel");
 
         server.send(200, "application/json", json);
     });
@@ -250,6 +252,11 @@ void WebServerManager::setupRoutes() {
             return;
         }
         String action = server.arg("action");
+        if (action == "AUTO" || action == "MANUAL") {
+            DoorController::setAutoMode(action == "AUTO");
+            server.send(204);
+            return;
+        }
         DoorCommand cmd;
         if (action == "OPEN") cmd = DoorCommand::Open;
         else if (action == "CLOSE") cmd = DoorCommand::Close;

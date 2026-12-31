@@ -17,9 +17,13 @@
 #include "daytime.h"
 #include <Arduino.h>
 #include "time_manager.h"
+#include <Preferences.h>
 
 // File de commandes : seule interface d'écriture depuis les autres tâches
 static QueueHandle_t commandQueue = nullptr;
+
+static Preferences doorPreferences;
+static const char *NVS_KEY_AUTO_MODE = "autoMode";
 
 static const unsigned long SCHEDULE_PERIOD = 30000;        // Asservissement jour/nuit (ms)
 static const unsigned long TIME_UNKNOWN_DELAY = 300000;    // Délai laissé à NTP avant alerte (ms)
@@ -30,12 +34,14 @@ volatile bool DoorController::isDoorMoving = false;
 volatile bool DoorController::previousDoorDirectionUp = true;
 volatile bool DoorController::limitSwitchFault = false;
 volatile bool DoorController::timeUnknown = false;
+volatile bool DoorController::autoMode = true;
 volatile uint8_t DoorController::movementFailureCount = 0;
 volatile uint8_t DoorController::autoMoveCount = 0;
 
 bool DoorController::manualOverride = false;
 unsigned long DoorController::manualOverrideSince = 0;
 bool DoorController::automaticMove = false;
+bool DoorController::releasing = false;
 unsigned long DoorController::lastButtonPressTimestamp = 0;
 unsigned long DoorController::doorMovementStartTimestamp = 0;
 unsigned long DoorController::lastMotorStopTimestamp = 0;
@@ -47,6 +53,7 @@ bool DoorController::daytimeInitialized = false;
 
 // --- Accesseurs ---
 bool DoorController::getIsDoorMoving() { return isDoorMoving; }
+bool DoorController::isAutoMode() { return autoMode; }
 const char *DoorController::getLastEvent() { return lastEvent; }
 
 // Alerte déduite de l'état courant, la plus grave d'abord : elle ne peut ni
@@ -85,6 +92,9 @@ void DoorController::init() {
     pinMode(config.motorInput1PinNumber, OUTPUT);
     pinMode(config.motorInput2PinNumber, OUTPUT);
 
+    doorPreferences.begin("coop", false);
+    autoMode = doorPreferences.getInt(NVS_KEY_AUTO_MODE, 1) != 0;
+
     commandQueue = xQueueCreate(8, sizeof(DoorCommand));
 
     stop();
@@ -98,6 +108,12 @@ bool DoorController::requestCommand(DoorCommand cmd) {
         return false;
     }
     return true;
+}
+
+void DoorController::setAutoMode(bool enabled) {
+    if (enabled == autoMode) return; // Pas d'usure inutile de la flash
+    autoMode = enabled;
+    doorPreferences.putInt(NVS_KEY_AUTO_MODE, enabled ? 1 : 0);
 }
 
 // --- Temps mort avant réalimentation du moteur ---
@@ -155,6 +171,7 @@ void DoorController::stop() {
     digitalWrite(config.motorInput2PinNumber, LOW);
     lastMotorStopTimestamp = millis();
     isDoorMoving = false;
+    releasing = false;
     lastEvent = "STOP";
 }
 
@@ -221,7 +238,9 @@ void DoorController::checkDoorMovementSafety() {
     // qu'un arrêt retardé laisse le moteur forcer contre la butée.
     if ((previousDoorDirectionUp && upperLimitActive) ||
         (!previousDoorDirectionUp && lowerLimitActive)) {
+        bool released = releasing;
         stop();
+        if (released) return; // Obstacle dégagé, mais la fermeture reste à refaire
         movementFailureCount = 0;
         automationPaused = false;
         if (automaticMove && autoMoveCount < config.maxAutoMoves) autoMoveCount++;
@@ -235,6 +254,13 @@ void DoorController::checkDoorMovementSafety() {
         // Nouvelle tentative différée, décidée par runSchedule()
         automationPaused = true;
         automationPausedSince = millis();
+
+        // Fermeture bloquée : rouvrir libère une poule coincée. Le dernier essai
+        // laisse la porte en bas, au cas où seule la fin de course serait en panne.
+        if (!previousDoorDirectionUp && movementFailureCount < config.maxMovementFailures) {
+            open();
+            releasing = isDoorMoving;
+        }
     }
 }
 
@@ -297,8 +323,16 @@ void DoorController::runSchedule() {
 
     // Porte en place, y compris remise à la main : plus de blocage à signaler
     if (digitalRead(daytime ? config.upperLimitSwitchPinNumber : config.lowerLimitSwitchPinNumber) == LOW) {
-        movementFailureCount = 0;
-        automationPaused = false;
+        // (sauf fermeture manuelle ratée : rouverte, la porte est « en place » de jour)
+        if (!manualOverride) {
+            movementFailureCount = 0;
+            automationPaused = false;
+        }
+        return;
+    }
+
+    if (!autoMode) {
+        manualOverride = false; // Repartir d'un état neuf à la réactivation
         return;
     }
 

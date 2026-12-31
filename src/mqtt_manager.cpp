@@ -45,6 +45,10 @@ static const char *topic_limit_switch_lower = DEVICE_ID "/door/limit_switch_lowe
 static const char *topic_button = DEVICE_ID "/button/state";
 static const char *topic_last_event = DEVICE_ID "/door/last_event";
 static const char *topic_alert = DEVICE_ID "/alert";
+static const char *topic_auto_mode = DEVICE_ID "/auto_mode";
+static const char *topic_auto_mode_set = DEVICE_ID "/auto_mode/set";
+static const char *topic_min_opening = DEVICE_ID "/min_opening";
+static const char *topic_min_opening_set = DEVICE_ID "/min_opening/set";
 static const char *topic_wifi = DEVICE_ID "/wifi/rssi";
 static const char *topic_uptime = DEVICE_ID "/uptime";
 static const char *topic_firmware = DEVICE_ID "/firmware";
@@ -68,6 +72,7 @@ static DoorState doorStates[] = {
     {topic_button, nullptr},
     {topic_last_event, nullptr},
     {topic_alert, nullptr},
+    {topic_auto_mode, nullptr},
 };
 
 // Publication retenue. Un envoi peut bloquer 10 s sur une liaison morte : le
@@ -110,6 +115,16 @@ void MQTTManager::callback(char *topic, byte *payload, unsigned int length) {
         } else if (strcmp(value, "STOP") == 0) {
             DoorController::requestCommand(DoorCommand::Stop);
         }
+    } else if (strcmp(topic, topic_auto_mode_set) == 0) {
+        if (strcmp(value, "ON") == 0) DoorController::setAutoMode(true);
+        else if (strcmp(value, "OFF") == 0) DoorController::setAutoMode(false);
+    } else if (strcmp(topic, topic_min_opening_set) == 0) {
+        int hours, minutes;
+        char extra;
+        if (sscanf(value, "%2d:%2d%c", &hours, &minutes, &extra) == 2 && hours >= 0 && minutes >= 0 && minutes < 60) {
+            TimeManager::setMinOpening(hours * 60 + minutes);
+        }
+        publishSettings();
     } else if (strcmp(topic, topic_sunrise_offset_set) == 0 || strcmp(topic, topic_sunset_offset_set) == 0) {
         // Valeur vide ou non numérique ignorée : atoi() la lirait comme 0 et
         // écraserait le réglage enregistré en NVS.
@@ -143,6 +158,8 @@ void MQTTManager::reconnect() {
         mqttClient.subscribe(topic_cmd);
         mqttClient.subscribe(topic_sunrise_offset_set);
         mqttClient.subscribe(topic_sunset_offset_set);
+        mqttClient.subscribe(topic_auto_mode_set);
+        mqttClient.subscribe(topic_min_opening_set);
         publishHADiscovery();
         publishSettings();
         // Les changements survenus pendant la coupure sont publiés par
@@ -160,6 +177,7 @@ void MQTTManager::publishDoorStates() {
         digitalRead(config.buttonPinNumber) == LOW ? "ON" : "OFF",
         DoorController::getLastEvent(),
         DoorController::getLastAlert(),
+        DoorController::isAutoMode() ? "ON" : "OFF",
     };
     static_assert(sizeof(current) / sizeof(*current) == sizeof(doorStates) / sizeof(*doorStates), "un etat par topic");
 
@@ -277,7 +295,20 @@ void MQTTManager::publishHADiscovery() {
         String("{\"name\":\"Poulailler Heure de fermeture\",\"state_topic\":\"") + topic_sunset +
         "\",\"icon\":\"mdi:weather-sunset-down\",\"unique_id\":\"" DEVICE_ID "_sunset_001\"" + suffix);
 
-    // Temporisations réglables depuis Home Assistant, conservées en NVS
+    // Réglages modifiables depuis Home Assistant, conservés en NVS
+    publishDiscovery("switch", DEVICE_ID "_auto_mode",
+        String("{\"name\":\"Poulailler Mode automatique\",\"state_topic\":\"") + topic_auto_mode +
+        "\",\"command_topic\":\"" + topic_auto_mode_set +
+        "\",\"entity_category\":\"config\",\"icon\":\"mdi:home-automation\","
+        "\"unique_id\":\"" DEVICE_ID "_auto_mode_001\"" + suffix);
+
+    publishDiscovery("text", DEVICE_ID "_min_opening",
+        String("{\"name\":\"Poulailler Pas d'ouverture avant\",\"state_topic\":\"") + topic_min_opening +
+        "\",\"command_topic\":\"" + topic_min_opening_set +
+        "\",\"min\":5,\"max\":5,\"pattern\":\"^(0[0-9]|1[01]):[0-5][0-9]$\","
+        "\"entity_category\":\"config\",\"icon\":\"mdi:clock-start\","
+        "\"unique_id\":\"" DEVICE_ID "_min_opening_001\"" + suffix);
+
     publishDiscovery("number", DEVICE_ID "_sunrise_offset",
         String("{\"name\":\"Poulailler Decalage ouverture\",\"state_topic\":\"") + topic_sunrise_offset +
         "\",\"command_topic\":\"" + topic_sunrise_offset_set +
@@ -309,4 +340,6 @@ void MQTTManager::publishSettings() {
     publishRetained(topic_sunrise, buffer);
     TimeManager::formatTime(TimeManager::getSunsetMinutes(), buffer, sizeof(buffer));
     publishRetained(topic_sunset, buffer);
+    TimeManager::formatTime(TimeManager::getMinOpening(), buffer, sizeof(buffer));
+    publishRetained(topic_min_opening, buffer);
 }

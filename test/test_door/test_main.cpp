@@ -223,10 +223,10 @@ void test_jammed_closing() {
         boot("2026-06-15 22:10", 1);
         obstacle = 0.3;
         run(20 * 60);
-        EXPECT(ha == "unknown" && alertTopic() == "DOOR_JAMMED" && motorStarts == 3);
+        EXPECT(ha == "unknown" && alertTopic() == "DOOR_JAMMED" && motorStarts == 5); // 3 fermetures, 2 réouvertures
         fastIdle = true;
         run(5 * 3600); // Essais espacés, en nombre borné
-        EXPECT(motorStarts == 6 && ha == "unknown" && alertTopic() == "DOOR_JAMMED");
+        EXPECT(motorStarts == 8 && ha == "unknown" && alertTopic() == "DOOR_JAMMED");
         return "";
     });
 }
@@ -251,6 +251,73 @@ void test_jam_cleared_by_hand() {
         pos = 0;
         run(60);
         EXPECT(ha == "closed" && alertTopic() == "-");
+        return "";
+    });
+}
+
+// Fermeture bloquée : la porte rouvre avant de réessayer
+void test_obstacle_reopens() {
+    scenario([]() -> std::string {
+        boot("2026-06-15 23:30", 1);
+        obstacle = 0.3;
+        run(45);
+        EXPECT(isUp() && alertTopic() == "MOVEMENT_TIMEOUT");
+        obstacle = -1;
+        run(90);
+        EXPECT(isDown() && alertTopic() == "-");
+        return "";
+    });
+}
+
+// De jour, une fermeture manuelle ratée rouvre et reste signalée
+void test_obstacle_on_manual_close_by_day() {
+    scenario([]() -> std::string {
+        boot("2026-06-15 10:00", 1);
+        run(10);
+        obstacle = 0.3;
+        DoorController::requestCommand(DoorCommand::Close);
+        run(600);
+        EXPECT(isUp() && alertTopic() == "MOVEMENT_TIMEOUT" && motorStarts == 2);
+        return "";
+    });
+}
+
+void test_manual_mode() {
+    scenario([]() -> std::string {
+        boot("2026-06-15 10:00", 1);
+        run(10);
+        inbox.push_back({DEVICE_ID "/auto_mode/set", "OFF"});
+        DoorController::requestCommand(DoorCommand::Close);
+        run(30);
+        EXPECT(isDown() && broker[DEVICE_ID "/auto_mode"] == "OFF");
+        fastIdle = true;
+        run(30 * 3600); // Confinement : fermée le lendemain aussi
+        EXPECT(isDown() && motorStarts == 1);
+        fastIdle = false;
+        DoorController::init(); // Redémarrage : le mode est relu en NVS
+        EXPECT(!DoorController::isAutoMode());
+        inbox.push_back({DEVICE_ID "/auto_mode/set", "ON"});
+        run(60);
+        EXPECT(isUp());
+        return "";
+    });
+}
+
+void test_minimum_opening_time() {
+    scenario([]() -> std::string {
+        boot("2026-06-15 05:00", 0);
+        run(10);
+        inbox.push_back({DEVICE_ID "/min_opening/set", "07:30"});
+        run(1);
+        EXPECT(broker[DEVICE_ID "/min_opening"] == "07:30" && broker[DEVICE_ID "/sunrise"] == "07:30");
+        for (const char *bad : {"", "abc", "7h30", "07:75", "07:300"}) inbox.push_back({DEVICE_ID "/min_opening/set", bad});
+        run(2 * 3600 + 25 * 60);
+        EXPECT(isDown() && TimeManager::getMinOpening() == 450);
+        run(10 * 60);
+        EXPECT(isUp());
+        inbox.push_back({DEVICE_ID "/min_opening/set", "00:00"});
+        run(1);
+        EXPECT(broker[DEVICE_ID "/sunrise"] == "05:46");
         return "";
     });
 }
@@ -418,6 +485,10 @@ int main() {
     RUN_TEST(test_jammed_closing);
     RUN_TEST(test_jam_recovers_at_night);
     RUN_TEST(test_jam_cleared_by_hand);
+    RUN_TEST(test_obstacle_reopens);
+    RUN_TEST(test_obstacle_on_manual_close_by_day);
+    RUN_TEST(test_manual_mode);
+    RUN_TEST(test_minimum_opening_time);
     RUN_TEST(test_manual_close_retries);
     RUN_TEST(test_manual_open_at_night_expires);
     RUN_TEST(test_stop_at_night_expires);

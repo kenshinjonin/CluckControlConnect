@@ -40,6 +40,7 @@ static volatile bool ntpSynced = false;
 static const char *NVS_NAMESPACE = "coop";
 static const char *NVS_KEY_SUNRISE_OFFSET = "sunriseOff";
 static const char *NVS_KEY_SUNSET_OFFSET = "sunsetOff";
+static const char *NVS_KEY_MIN_OPENING = "minOpen";
 
 // 2100-01-01 UTC : au-delà, une date est tenue pour corrompue
 static const time_t MAX_VALID_EPOCH = 4102444800;
@@ -48,6 +49,7 @@ volatile int TimeManager::rawSunriseMinutes = -1;
 volatile int TimeManager::rawSunsetMinutes = -1;
 volatile int TimeManager::sunriseOffsetMinutes = 0;
 volatile int TimeManager::sunsetOffsetMinutes = 0;
+volatile int TimeManager::minOpeningMinutes = 0;
 volatile bool TimeManager::rtcAvailable = false;
 
 // --- Bornage d'un décalage utilisateur ---
@@ -72,6 +74,7 @@ void TimeManager::init() {
     preferences.begin(NVS_NAMESPACE, false);
     sunriseOffsetMinutes = clampOffset(preferences.getInt(NVS_KEY_SUNRISE_OFFSET, config.defaultSunriseOffsetMinutes));
     sunsetOffsetMinutes = clampOffset(preferences.getInt(NVS_KEY_SUNSET_OFFSET, config.defaultSunsetOffsetMinutes));
+    minOpeningMinutes = constrain(preferences.getInt(NVS_KEY_MIN_OPENING, 0), 0, MIN_OPENING_MAX);
     Serial.printf("Decalages lever/coucher : %+d / %+d min\n", (int)sunriseOffsetMinutes, (int)sunsetOffsetMinutes);
 
     rtcAvailable = rtc.begin();
@@ -131,7 +134,10 @@ void TimeManager::calculateSunriseSunset() {
 // --- Horaires effectifs, décalages utilisateur appliqués ---
 int TimeManager::getSunriseMinutes() {
     if (rawSunriseMinutes < 0) return -1;
-    return ((rawSunriseMinutes + sunriseOffsetMinutes) % 1440 + 1440) % 1440;
+    int opening = ((rawSunriseMinutes + sunriseOffsetMinutes) % 1440 + 1440) % 1440;
+    // Heure minimale ignorée si elle ne laisse plus de journée avant la fermeture
+    if (minOpeningMinutes > opening && minOpeningMinutes < getSunsetMinutes()) return minOpeningMinutes;
+    return opening;
 }
 
 int TimeManager::getSunsetMinutes() {
@@ -145,6 +151,10 @@ int TimeManager::getSunriseOffset() {
 
 int TimeManager::getSunsetOffset() {
     return sunsetOffsetMinutes;
+}
+
+int TimeManager::getMinOpening() {
+    return minOpeningMinutes;
 }
 
 // Les écritures NVS ne sont faites qu'en cas de changement réel : une
@@ -164,6 +174,13 @@ void TimeManager::setSunsetOffset(int minutes) {
     sunsetOffsetMinutes = value;
     preferences.putInt(NVS_KEY_SUNSET_OFFSET, value);
     Serial.printf("Nouveau decalage de fermeture : %+d min\n", value);
+}
+
+void TimeManager::setMinOpening(int minutes) {
+    int value = constrain(minutes, 0, MIN_OPENING_MAX);
+    if (value == minOpeningMinutes) return;
+    minOpeningMinutes = value;
+    preferences.putInt(NVS_KEY_MIN_OPENING, value);
 }
 
 // --- Heure locale actuelle en minutes depuis minuit ---
