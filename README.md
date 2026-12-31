@@ -27,6 +27,8 @@ ESP32 firmware for an automatic chicken coop door: opens at sunrise, closes afte
 4. Open `http://<ESP32 IP address>` and set the [door type and installed hardware](docs/en/settings.md).
 5. Test opening, closing and a cardboard box under the door.
 
+![Rack, rope and linear actuator doors](docs/img/door-types.en.svg)
+
 ## Documentation
 
 | Page | Content |

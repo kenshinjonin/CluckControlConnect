@@ -17,6 +17,8 @@
 
 Delays and limits are set in `src/config.cpp`.
 
+![Closing, stop on obstacle, reopening, new attempt](../img/obstacle.en.svg)
+
 ## Settings
 
 Changed from the web interface or Home Assistant, applied immediately, kept after a reboot.
@@ -41,6 +43,8 @@ Changed from the web interface or Home Assistant, applied immediately, kept afte
 - Both thresholds need the INA219 sensor.
 
 ## Door types
+
+![Rack, rope and linear actuator doors](../img/door-types.en.svg)
 
 | Type | `door_type` value | Obstacle seen by the current | Limit switches |
 |---|---|---|---|

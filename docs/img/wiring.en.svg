@@ -1,0 +1,372 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1000" role="img" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14"><title>Wiring diagram</title>
+<defs>
+<linearGradient id="wood" x1="0" x2="1"><stop offset="0" stop-color="#b9814a"/><stop offset=".5" stop-color="#cf9a62"/><stop offset="1" stop-color="#a87240"/></linearGradient>
+<linearGradient id="wall" x1="0" x2="1"><stop offset="0" stop-color="#8f3b2e"/><stop offset=".5" stop-color="#a5483a"/><stop offset="1" stop-color="#873629"/></linearGradient>
+<linearGradient id="metal" x1="0" x2="1"><stop offset="0" stop-color="#7d868c"/><stop offset=".45" stop-color="#eef1f3"/><stop offset="1" stop-color="#6d757b"/></linearGradient>
+<linearGradient id="metalh" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#8b949a"/><stop offset=".4" stop-color="#f1f4f5"/><stop offset="1" stop-color="#6d757b"/></linearGradient>
+<linearGradient id="dark" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#17120f"/><stop offset="1" stop-color="#41332a"/></linearGradient>
+<filter id="shadow" x="-10%" y="-10%" width="125%" height="125%"><feDropShadow dx="2" dy="3" stdDeviation="3" flood-opacity=".3"/></filter>
+<marker id="arrow-red" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d32f2f"/></marker>
+<marker id="arrow-white" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#fff"/></marker>
+</defs>
+<rect width="1200" height="1000" rx="12" fill="#fbfaf7"/>
+<text x="600" y="42" font-size="26" fill="#222" text-anchor="middle" font-weight="600">Wiring</text>
+<text x="600" y="68" font-size="14" fill="#666" text-anchor="middle">ESP32 DevKit v4 seen from above, USB at the bottom. Dashed: optional.</text>
+<path d="M560 370L430 370L430 158L196 158" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M560 370L430 370L430 158L196 158" stroke="#2e7d32" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M560 400L400 400L400 248L196 248" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M560 400L400 400L400 248L196 248" stroke="#2e7d32" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M560 430L370 430L370 340L170 340" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M560 430L370 430L370 340L170 340" stroke="#2e7d32" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M560 460L430 460" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M560 460L430 460" stroke="#1565c0" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M560 490L430 490" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M560 490L430 490" stroke="#1565c0" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M560 520L430 520" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M560 520L430 520" stroke="#1565c0" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M465 460L465 650" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M465 460L465 650" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="465" cy="460" r="4.5" fill="#1565c0" stroke="none" stroke-width="1"/>
+<g transform="rotate(90 465 600)"><path d="M441 600h48" stroke="#999" stroke-width="2.5"/><rect x="449" y="594" width="32" height="12" rx="5" fill="#e3c998" stroke="#a88d5a"/><path d="M456 594v12M463 594v12M469 594v12" stroke="#7a3b12" stroke-width="2.6"/><path d="M476 594v12" stroke="#c9a227" stroke-width="2.6"/></g>
+<path d="M495 490L495 650" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M495 490L495 650" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="495" cy="490" r="4.5" fill="#1565c0" stroke="none" stroke-width="1"/>
+<g transform="rotate(90 495 600)"><path d="M471 600h48" stroke="#999" stroke-width="2.5"/><rect x="479" y="594" width="32" height="12" rx="5" fill="#e3c998" stroke="#a88d5a"/><path d="M486 594v12M493 594v12M499 594v12" stroke="#7a3b12" stroke-width="2.6"/><path d="M506 594v12" stroke="#c9a227" stroke-width="2.6"/></g>
+<path d="M525 520L525 650" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M525 520L525 650" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="525" cy="520" r="4.5" fill="#1565c0" stroke="none" stroke-width="1"/>
+<g transform="rotate(90 525 600)"><path d="M501 600h48" stroke="#999" stroke-width="2.5"/><rect x="509" y="594" width="32" height="12" rx="5" fill="#e3c998" stroke="#a88d5a"/><path d="M516 594v12M523 594v12M529 594v12" stroke="#7a3b12" stroke-width="2.6"/><path d="M536 594v12" stroke="#c9a227" stroke-width="2.6"/></g>
+<path d="M465 650L525 650" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M465 650L525 650" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="495" cy="650" r="4.5" fill="#333" stroke="none" stroke-width="1"/>
+<path d="M495 650v9M484 659h22M488 664h14M492 669h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="495" y="690" font-size="12" fill="#444" text-anchor="middle">3 × 10 kΩ</text>
+<path d="M250 480L178 480" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M250 480L178 480" stroke="#795548" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M250 520L178 520" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M250 520L178 520" stroke="#795548" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M180 820L290 820" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M180 820L290 820" stroke="#d32f2f" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M330 790L330 640" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M330 790L330 640" stroke="#d32f2f" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M268 820L268 912L478 912L478 872" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M268 820L268 912L478 912L478 872" stroke="#d32f2f" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="268" cy="820" r="4.5" fill="#d32f2f" stroke="none" stroke-width="1"/>
+<path d="M530 800L530 730L560 730" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M530 800L530 730L560 730" stroke="#d32f2f" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M740 250L940 250" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M740 250L940 250" stroke="#7b1fa2" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M740 340L890 340L890 280L940 280" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M740 340L890 340L890 280L940 280" stroke="#ef6c00" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M790 250L790 935L365 935L365 880" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M790 250L790 935L365 935L365 880" stroke="#7b1fa2" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="790" cy="250" r="4.5" fill="#7b1fa2" stroke="none" stroke-width="1"/>
+<path d="M815 340L815 955L390 955L390 880" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M815 340L815 955L390 955L390 880" stroke="#ef6c00" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="815" cy="340" r="4.5" fill="#ef6c00" stroke="none" stroke-width="1"/>
+<path d="M740 400L985 400" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M740 400L985 400" stroke="#1565c0" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M740 430L850 430L850 520L1000 520" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M740 430L850 430L850 520L1000 520" stroke="#1565c0" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1040 520L1085 520" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1040 520L1085 520" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1085 520v9M1074 529h22M1078 534h14M1082 539h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="554" y="165" width="192" height="595" rx="8" fill="#1c1f22" stroke="none" filter="url(#shadow)"/>
+<rect x="604" y="175" width="92" height="150" rx="3" fill="url(#metal)" stroke="#777" />
+<path d="M612 188h76M612 188v14h12v-14M636 188v14h12v-14M660 188v14h12v-14M688 188v14" stroke="#c9a227" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="650" y="252" font-size="19" fill="#333" text-anchor="middle" font-weight="600">ESP32</text>
+<text x="650" y="272" font-size="12" fill="#444" text-anchor="middle">WROOM-32</text>
+<rect x="628" y="420" width="44" height="44" rx="3" fill="#0c0c0c" stroke="#444" />
+<circle cx="636" cy="428" r="2.5" fill="#555" stroke="none" stroke-width="1"/>
+<rect x="601" y="675" width="24" height="20" rx="3" fill="#cfd4d7" stroke="none" />
+<circle cx="613" cy="685" r="6" fill="#222" stroke="none" stroke-width="1"/>
+<text x="613" y="710" font-size="9" fill="#bbb" text-anchor="middle">EN</text>
+<rect x="657" y="675" width="24" height="20" rx="3" fill="#cfd4d7" stroke="none" />
+<circle cx="669" cy="685" r="6" fill="#222" stroke="none" stroke-width="1"/>
+<text x="669" y="710" font-size="9" fill="#bbb" text-anchor="middle">BOOT</text>
+<rect x="622" y="728" width="56" height="42" rx="4" fill="url(#metal)" stroke="#777" />
+<text x="650" y="754" font-size="12" fill="#333" text-anchor="middle" font-weight="600">USB</text>
+<circle cx="560" cy="190" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="195" font-size="12" fill="#fff" text-anchor="start" font-weight="600">3V3</text>
+<circle cx="560" cy="220" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="225" font-size="12" fill="#777" text-anchor="start">EN</text>
+<circle cx="560" cy="250" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="255" font-size="12" fill="#777" text-anchor="start">VP</text>
+<circle cx="560" cy="280" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="285" font-size="12" fill="#777" text-anchor="start">VN</text>
+<circle cx="560" cy="310" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="315" font-size="12" fill="#777" text-anchor="start">34</text>
+<circle cx="560" cy="340" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="345" font-size="12" fill="#777" text-anchor="start">35</text>
+<circle cx="560" cy="370" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="375" font-size="12" fill="#fff" text-anchor="start" font-weight="600">32</text>
+<circle cx="560" cy="400" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="405" font-size="12" fill="#fff" text-anchor="start" font-weight="600">33</text>
+<circle cx="560" cy="430" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="435" font-size="12" fill="#fff" text-anchor="start" font-weight="600">25</text>
+<circle cx="560" cy="460" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="465" font-size="12" fill="#fff" text-anchor="start" font-weight="600">26</text>
+<circle cx="560" cy="490" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="495" font-size="12" fill="#fff" text-anchor="start" font-weight="600">27</text>
+<circle cx="560" cy="520" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="525" font-size="12" fill="#fff" text-anchor="start" font-weight="600">14</text>
+<circle cx="560" cy="550" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="555" font-size="12" fill="#777" text-anchor="start">12</text>
+<circle cx="560" cy="580" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="585" font-size="12" fill="#fff" text-anchor="start" font-weight="600">GND</text>
+<circle cx="560" cy="610" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="615" font-size="12" fill="#777" text-anchor="start">13</text>
+<circle cx="560" cy="640" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="645" font-size="12" fill="#777" text-anchor="start">D2</text>
+<circle cx="560" cy="670" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="675" font-size="12" fill="#777" text-anchor="start">D3</text>
+<circle cx="560" cy="700" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="705" font-size="12" fill="#777" text-anchor="start">CMD</text>
+<circle cx="560" cy="730" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="571" y="735" font-size="12" fill="#fff" text-anchor="start" font-weight="600">5V</text>
+<circle cx="740" cy="190" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="195" font-size="12" fill="#777" text-anchor="end">GND</text>
+<circle cx="740" cy="220" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="225" font-size="12" fill="#777" text-anchor="end">23</text>
+<circle cx="740" cy="250" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="255" font-size="12" fill="#fff" text-anchor="end" font-weight="600">22</text>
+<circle cx="740" cy="280" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="285" font-size="12" fill="#777" text-anchor="end">TX</text>
+<circle cx="740" cy="310" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="315" font-size="12" fill="#777" text-anchor="end">RX</text>
+<circle cx="740" cy="340" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="345" font-size="12" fill="#fff" text-anchor="end" font-weight="600">21</text>
+<circle cx="740" cy="370" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="375" font-size="12" fill="#777" text-anchor="end">GND</text>
+<circle cx="740" cy="400" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="405" font-size="12" fill="#fff" text-anchor="end" font-weight="600">19</text>
+<circle cx="740" cy="430" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="435" font-size="12" fill="#fff" text-anchor="end" font-weight="600">18</text>
+<circle cx="740" cy="460" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="465" font-size="12" fill="#777" text-anchor="end">5</text>
+<circle cx="740" cy="490" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="495" font-size="12" fill="#777" text-anchor="end">17</text>
+<circle cx="740" cy="520" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="525" font-size="12" fill="#777" text-anchor="end">16</text>
+<circle cx="740" cy="550" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="555" font-size="12" fill="#777" text-anchor="end">4</text>
+<circle cx="740" cy="580" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="585" font-size="12" fill="#777" text-anchor="end">0</text>
+<circle cx="740" cy="610" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="615" font-size="12" fill="#777" text-anchor="end">2</text>
+<circle cx="740" cy="640" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="645" font-size="12" fill="#777" text-anchor="end">15</text>
+<circle cx="740" cy="670" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="675" font-size="12" fill="#777" text-anchor="end">D1</text>
+<circle cx="740" cy="700" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="705" font-size="12" fill="#777" text-anchor="end">D0</text>
+<circle cx="740" cy="730" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="729" y="735" font-size="12" fill="#777" text-anchor="end">CLK</text>
+<path d="M554 190L530 190" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M554 190L530 190" stroke="#d32f2f" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="493" y="180" width="38" height="20" rx="5" fill="#d32f2f" stroke="none" />
+<text x="512" y="195" font-size="12" fill="#fff" text-anchor="middle" font-weight="600">3V3</text>
+<path d="M554 580L545 580" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M554 580L545 580" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M545 580v9M534 589h22M538 594h14M542 599h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="110" y="150" width="74" height="36" rx="4" fill="#2b2b2b" stroke="none" filter="url(#shadow)"/>
+<path d="M118 150l56 -15" stroke="#b8bfc4" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="176" cy="133" r="7" fill="url(#metal)" stroke="#666" stroke-width="1"/>
+<circle cx="122" cy="176" r="4" fill="#fbfaf7" stroke="none" stroke-width="1"/>
+<circle cx="168" cy="176" r="4" fill="#fbfaf7" stroke="none" stroke-width="1"/>
+<rect x="184" y="155" width="12" height="6" rx="1" fill="url(#metalh)" stroke="none" />
+<rect x="184" y="174" width="12" height="6" rx="1" fill="url(#metalh)" stroke="none" />
+<path d="M196 177L222 177" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M196 177L222 177" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M222 177v9M211 186h22M215 191h14M219 196h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="98" y="164" font-size="13" fill="#222" text-anchor="end" font-weight="600">Upper</text>
+<text x="98" y="181" font-size="13" fill="#222" text-anchor="end" font-weight="600">limit switch</text>
+<rect x="110" y="240" width="74" height="36" rx="4" fill="#2b2b2b" stroke="none" filter="url(#shadow)"/>
+<path d="M118 240l56 -15" stroke="#b8bfc4" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="176" cy="223" r="7" fill="url(#metal)" stroke="#666" stroke-width="1"/>
+<circle cx="122" cy="266" r="4" fill="#fbfaf7" stroke="none" stroke-width="1"/>
+<circle cx="168" cy="266" r="4" fill="#fbfaf7" stroke="none" stroke-width="1"/>
+<rect x="184" y="245" width="12" height="6" rx="1" fill="url(#metalh)" stroke="none" />
+<rect x="184" y="264" width="12" height="6" rx="1" fill="url(#metalh)" stroke="none" />
+<path d="M196 267L222 267" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M196 267L222 267" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M222 267v9M211 276h22M215 281h14M219 286h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="98" y="254" font-size="13" fill="#222" text-anchor="end" font-weight="600">Lower</text>
+<text x="98" y="271" font-size="13" fill="#222" text-anchor="end" font-weight="600">limit switch</text>
+<rect x="120" y="326" width="50" height="50" rx="6" fill="#2b2b2b" stroke="none" filter="url(#shadow)"/>
+<circle cx="145" cy="351" r="17" fill="#c62828" stroke="#7f1515" stroke-width="2"/>
+<circle cx="140" cy="346" r="6" fill="#ef7070" stroke="none" stroke-width="1"/>
+<path d="M170 364L222 364" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M170 364L222 364" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M222 364v9M211 373h22M215 378h14M219 383h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="108" y="348" font-size="13" fill="#222" text-anchor="end" font-weight="600">Push</text>
+<text x="108" y="365" font-size="13" fill="#222" text-anchor="end" font-weight="600">button</text>
+<rect x="250" y="446" width="180" height="194" rx="8" fill="#b3261e" stroke="none" filter="url(#shadow)"/>
+<circle cx="259" cy="455" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<circle cx="421" cy="455" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<circle cx="259" cy="631" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<circle cx="421" cy="631" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<rect x="290" y="490" width="95" height="66" rx="3" fill="#20262b" stroke="none" />
+<rect x="294.0" y="484" width="5" height="78" rx="1" fill="#39434a" stroke="none" />
+<rect x="305.5" y="484" width="5" height="78" rx="1" fill="#39434a" stroke="none" />
+<rect x="317.0" y="484" width="5" height="78" rx="1" fill="#39434a" stroke="none" />
+<rect x="328.5" y="484" width="5" height="78" rx="1" fill="#39434a" stroke="none" />
+<rect x="340.0" y="484" width="5" height="78" rx="1" fill="#39434a" stroke="none" />
+<rect x="351.5" y="484" width="5" height="78" rx="1" fill="#39434a" stroke="none" />
+<rect x="363.0" y="484" width="5" height="78" rx="1" fill="#39434a" stroke="none" />
+<rect x="374.5" y="484" width="5" height="78" rx="1" fill="#39434a" stroke="none" />
+<text x="338" y="590" font-size="17" fill="#fff" text-anchor="middle" font-weight="600">L298N</text>
+<circle cx="430" cy="460" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="410" y="469" font-size="11" fill="#fff" text-anchor="end" font-weight="600">ENA</text>
+<circle cx="430" cy="490" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="419" y="495" font-size="11" fill="#fff" text-anchor="end" font-weight="600">IN1</text>
+<circle cx="430" cy="520" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="419" y="525" font-size="11" fill="#fff" text-anchor="end" font-weight="600">IN2</text>
+<rect x="240" y="465" width="20" height="72" rx="2" fill="#1e6fb8" stroke="none" />
+<circle cx="250" cy="480" r="6" fill="url(#metal)" stroke="#555" stroke-width="1"/>
+<text x="264" y="469" font-size="11" fill="#fff" text-anchor="start" font-weight="600">OUT1</text>
+<circle cx="250" cy="520" r="6" fill="url(#metal)" stroke="#555" stroke-width="1"/>
+<text x="264" y="541" font-size="11" fill="#fff" text-anchor="start" font-weight="600">OUT2</text>
+<rect x="312" y="628" width="80" height="20" rx="2" fill="#1e6fb8" stroke="none" />
+<circle cx="330" cy="638" r="6" fill="url(#metal)" stroke="#555" stroke-width="1"/>
+<text x="330" y="622" font-size="11" fill="#fff" text-anchor="middle" font-weight="600">12V</text>
+<circle cx="372" cy="638" r="6" fill="url(#metal)" stroke="#555" stroke-width="1"/>
+<text x="372" y="622" font-size="11" fill="#fff" text-anchor="middle" font-weight="600">GND</text>
+<path d="M372 648L372 662" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M372 648L372 662" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M372 662v9M361 671h22M365 676h14M369 681h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="66" y="469" width="96" height="62" rx="12" fill="url(#metalh)" stroke="#666" filter="url(#shadow)"/>
+<rect x="162" y="479" width="16" height="42" rx="3" fill="#c9a227" stroke="#8a6d1c" />
+<rect x="42" y="495" width="24" height="10" rx="2" fill="url(#metalh)" stroke="#666" />
+<text x="114" y="507" font-size="24" fill="#444" text-anchor="middle" font-weight="600">M</text>
+<text x="118" y="556" font-size="13" fill="#222" text-anchor="middle" font-weight="600">12 V motor or actuator</text>
+<rect x="30" y="775" width="150" height="90" rx="8" fill="#3a3f44" stroke="none" filter="url(#shadow)"/>
+<text x="100" y="812" font-size="22" fill="#fff" text-anchor="middle" font-weight="600">12 V</text>
+<text x="100" y="835" font-size="13" fill="#ddd" text-anchor="middle">Power supply</text>
+<text x="168" y="825" font-size="18" fill="#ff8a80" text-anchor="middle" font-weight="600">+</text>
+<text x="168" y="856" font-size="18" fill="#fff" text-anchor="middle" font-weight="600">−</text>
+<path d="M180 850L205 850" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M180 850L205 850" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M205 850v9M194 859h22M198 864h14M202 869h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="203" y="811" width="46" height="18" rx="8" fill="#e9f3f8" stroke="#78909c" />
+<rect x="201" y="811" width="10" height="18" rx="2" fill="url(#metalh)" stroke="none" />
+<rect x="241" y="811" width="10" height="18" rx="2" fill="url(#metalh)" stroke="none" />
+<path d="M211 820h30" stroke="#888" stroke-width="1.5" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="226" y="802" font-size="13" fill="#222" text-anchor="middle" font-weight="600">Fuse</text>
+<rect x="290" y="790" width="130" height="90" rx="8" fill="#5e35b1" stroke="none" filter="url(#shadow)"/>
+<circle cx="299" cy="799" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<circle cx="411" cy="799" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<circle cx="299" cy="871" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<circle cx="411" cy="871" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<rect x="283" y="783" width="144" height="104" rx="12" fill="none" stroke="#888" stroke-dasharray="6 5" stroke-width="1.5"/>
+<text x="364" y="838" font-size="16" fill="#fff" text-anchor="middle" font-weight="600">INA219</text>
+<rect x="281" y="806" width="18" height="28" rx="2" fill="#1e6fb8" stroke="none" />
+<circle cx="290" cy="820" r="6" fill="url(#metal)" stroke="#555" stroke-width="1"/>
+<text x="303" y="812" font-size="10" fill="#fff" text-anchor="start" font-weight="600">VIN+</text>
+<rect x="316" y="781" width="28" height="18" rx="2" fill="#1e6fb8" stroke="none" />
+<circle cx="330" cy="790" r="6" fill="url(#metal)" stroke="#555" stroke-width="1"/>
+<text x="352" y="803" font-size="10" fill="#fff" text-anchor="start" font-weight="600">VIN−</text>
+<circle cx="315" cy="880" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="315" y="868" font-size="9" fill="#fff" text-anchor="middle" font-weight="600">VCC</text>
+<circle cx="340" cy="880" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="340" y="868" font-size="9" fill="#fff" text-anchor="middle" font-weight="600">GND</text>
+<circle cx="365" cy="880" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="365" y="868" font-size="9" fill="#fff" text-anchor="middle" font-weight="600">SCL</text>
+<circle cx="390" cy="880" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="390" y="868" font-size="9" fill="#fff" text-anchor="middle" font-weight="600">SDA</text>
+<path d="M340 886L340 962" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M340 886L340 962" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M340 962v9M329 971h22M333 976h14M337 981h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M315 886L315 893" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M315 886L315 893" stroke="#d32f2f" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="293" y="889" width="38" height="20" rx="5" fill="#d32f2f" stroke="none" />
+<text x="312" y="904" font-size="12" fill="#fff" text-anchor="middle" font-weight="600">3V3</text>
+<rect x="462" y="800" width="84" height="72" rx="6" fill="#1b5e9b" stroke="none" filter="url(#shadow)"/>
+<circle cx="504" cy="836" r="15" fill="#2b2b2b" stroke="none" stroke-width="1"/>
+<circle cx="504" cy="836" r="8" fill="#b87333" stroke="#7a4a1c" stroke-width="2"/>
+<text x="478" y="866" font-size="10" fill="#fff" text-anchor="middle" font-weight="600">12V</text>
+<text x="530" y="813" font-size="10" fill="#fff" text-anchor="middle" font-weight="600">5V</text>
+<path d="M546 850L562 850" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M546 850L562 850" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M562 850v9M551 859h22M555 864h14M559 869h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="580" y="822" font-size="13" fill="#222" text-anchor="start" font-weight="600">Step-down</text>
+<text x="580" y="839" font-size="13" fill="#222" text-anchor="start">converter 12 V → 5 V</text>
+<rect x="940" y="165" width="190" height="168" rx="8" fill="#1565a8" stroke="none" filter="url(#shadow)"/>
+<circle cx="949" cy="174" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<circle cx="1121" cy="174" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<circle cx="949" cy="324" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<circle cx="1121" cy="324" r="4" fill="#fbfaf7" stroke="#c9b26a" stroke-width="1.5"/>
+<rect x="933" y="158" width="204" height="182" rx="12" fill="none" stroke="#888" stroke-dasharray="6 5" stroke-width="1.5"/>
+<circle cx="1065" cy="252" r="46" fill="url(#metal)" stroke="#666" stroke-width="1"/>
+<text x="1065" y="249" font-size="11" fill="#444" text-anchor="middle">CR2032</text>
+<text x="1065" y="263" font-size="11" fill="#444" text-anchor="middle">3 V</text>
+<text x="1065" y="188" font-size="14" fill="#fff" text-anchor="middle" font-weight="600">DS3231</text>
+<circle cx="940" cy="220" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="952" y="225" font-size="11" fill="#fff" text-anchor="start" font-weight="600">GND</text>
+<circle cx="940" cy="250" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="952" y="255" font-size="11" fill="#fff" text-anchor="start" font-weight="600">SCL</text>
+<circle cx="940" cy="280" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="952" y="285" font-size="11" fill="#fff" text-anchor="start" font-weight="600">SDA</text>
+<circle cx="940" cy="310" r="5" fill="#d9b84a" stroke="#8a6d1c" stroke-width="1.2"/>
+<text x="952" y="315" font-size="11" fill="#fff" text-anchor="start" font-weight="600">VCC</text>
+<path d="M934 220L912 220L912 150L890 150" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M934 220L912 220L912 150L890 150" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M890 150v9M879 159h22M883 164h14M887 169h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M940 316L940 345" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M940 316L940 345" stroke="#d32f2f" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="921" y="346" width="38" height="20" rx="5" fill="#d32f2f" stroke="none" />
+<text x="940" y="361" font-size="12" fill="#fff" text-anchor="middle" font-weight="600">3V3</text>
+<g><path d="M891 400h48" stroke="#999" stroke-width="2.5"/><rect x="899" y="394" width="32" height="12" rx="5" fill="#e3c998" stroke="#a88d5a"/><path d="M906 394v12M913 394v12M919 394v12" stroke="#7a3b12" stroke-width="2.6"/><path d="M926 394v12" stroke="#c9a227" stroke-width="2.6"/></g>
+<text x="915" y="389" font-size="12" fill="#444" text-anchor="middle">1 kΩ</text>
+<path d="M985 384v32M985 393l20 -15M985 407l20 15" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="993" cy="400" r="24" fill="none" stroke="#333" stroke-width="2"/>
+<path d="M996 415l9 7l-11 0z" stroke="#333" stroke-width="1" fill="#333" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1005 378L1005 366L1066 366" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1005 378L1005 366L1066 366" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1005 422L1005 432" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1005 422L1005 432" stroke="#333" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1005 432v9M994 441h22M998 446h14M1002 451h6" stroke="#333" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="1028" y="420" font-size="12" fill="#444" text-anchor="start">NPN</text>
+<text x="1028" y="435" font-size="12" fill="#444" text-anchor="start">(2N2222)</text>
+<path d="M1118 366L1150 366" stroke="#fbfaf7" stroke-width="6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1118 366L1150 366" stroke="#d32f2f" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="1139" y="356" width="38" height="20" rx="5" fill="#d32f2f" stroke="none" />
+<text x="1158" y="371" font-size="12" fill="#fff" text-anchor="middle" font-weight="600">5V</text>
+<circle cx="1092" cy="372" r="28" fill="#1f1f1f" stroke="none" stroke-width="1"/>
+<circle cx="1092" cy="372" r="7" fill="#555" stroke="none" stroke-width="1"/>
+<text x="1092" y="416" font-size="13" fill="#222" text-anchor="middle" font-weight="600">Buzzer</text>
+<g><path d="M901 520h48" stroke="#999" stroke-width="2.5"/><rect x="909" y="514" width="32" height="12" rx="5" fill="#e3c998" stroke="#a88d5a"/><path d="M916 514v12M923 514v12M929 514v12" stroke="#7a3b12" stroke-width="2.6"/><path d="M936 514v12" stroke="#c9a227" stroke-width="2.6"/></g>
+<text x="925" y="508" font-size="12" fill="#444" text-anchor="middle">330 Ω</text>
+<path d="M1000 536v-22a20 20 0 0 1 40 0v22z" stroke="#8e1b1b" stroke-width="1.5" fill="#ef5350" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="995" y="534" width="50" height="7" rx="2" fill="#c62828" stroke="none" />
+<path d="M1010 512a11 11 0 0 1 8 -9" stroke="#ffcdd2" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="1020" y="562" font-size="13" fill="#222" text-anchor="middle" font-weight="600">LED</text>
+<rect x="850" y="610" width="325" height="350" rx="8" fill="#fff" stroke="#ddd" />
+<text x="868" y="638" font-size="16" fill="#222" text-anchor="start" font-weight="600">Important</text>
+<circle cx="873" cy="658" r="3" fill="#d32f2f" stroke="none" stroke-width="1"/>
+<text x="884" y="663" font-size="12.5" fill="#222" text-anchor="start">Remove the ENA jumper from the L298N.</text>
+<circle cx="873" cy="683" r="3" fill="#d32f2f" stroke="none" stroke-width="1"/>
+<text x="884" y="688" font-size="12.5" fill="#222" text-anchor="start">Connect all grounds (GND symbol) together.</text>
+<circle cx="873" cy="708" r="3" fill="#d32f2f" stroke="none" stroke-width="1"/>
+<text x="884" y="713" font-size="12.5" fill="#222" text-anchor="start">Power INA219 and DS3231 from 3.3 V, not 5 V.</text>
+<circle cx="873" cy="733" r="3" fill="#d32f2f" stroke="none" stroke-width="1"/>
+<text x="884" y="738" font-size="12.5" fill="#222" text-anchor="start">Set the converter to 5 V before connecting it.</text>
+<circle cx="873" cy="758" r="3" fill="#d32f2f" stroke="none" stroke-width="1"/>
+<text x="884" y="763" font-size="12.5" fill="#222" text-anchor="start">Without INA219: fuse wired to the L298N 12V.</text>
+<circle cx="873" cy="783" r="3" fill="#d32f2f" stroke="none" stroke-width="1"/>
+<text x="884" y="788" font-size="12.5" fill="#222" text-anchor="start">10 kΩ resistors: on the L298N side.</text>
+<path d="M870 840h30" stroke="#d32f2f" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="910" y="845" font-size="13" fill="#222" text-anchor="start">supply +</text>
+<path d="M1025 840h30" stroke="#333" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="1065" y="845" font-size="13" fill="#222" text-anchor="start">GND</text>
+<path d="M870 870h30" stroke="#2e7d32" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="910" y="875" font-size="13" fill="#222" text-anchor="start">switches</text>
+<path d="M1025 870h30" stroke="#1565c0" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="1065" y="875" font-size="13" fill="#222" text-anchor="start">outputs</text>
+<path d="M870 900h30" stroke="#7b1fa2" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="910" y="905" font-size="13" fill="#222" text-anchor="start">SCL</text>
+<path d="M1025 900h30" stroke="#ef6c00" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="1065" y="905" font-size="13" fill="#222" text-anchor="start">SDA</text>
+<path d="M870 930h30" stroke="#795548" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+<text x="910" y="935" font-size="13" fill="#222" text-anchor="start">motor</text>
+</svg>

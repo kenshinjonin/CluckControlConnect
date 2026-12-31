@@ -13,10 +13,13 @@
 | Bouton poussoir | |
 | Alimentation | pour l'ESP32 et le moteur |
 | Module DS3231 | recommandé : garde l'heure sans réseau |
+| Convertisseur 12 V → 5 V, fusible | alimentation de l'ESP32, protection du 12 V |
 | Module INA219 | optionnel : courant du moteur (3,2 A au plus) et tension d'alimentation |
-| LED avec sa résistance, buzzer actif | optionnels : alertes |
+| LED + 330 Ω, buzzer actif + 2N2222 + 1 kΩ | optionnels : alertes |
 
 ## Câblage
+
+![Schéma de câblage](../img/wiring.fr.svg)
 
 | Fonction | GPIO | Remarque |
 |---|---|---|
@@ -32,6 +35,8 @@
 
 Le brochage se règle dans `src/config.cpp`. Les GPIO 6 à 11 sont réservés à la flash.
 
+Retirer le cavalier ENA du L298N : l'ESP32 pilote cette entrée.
+
 > 🔧 **Ajouter des résistances de 10 kΩ vers GND sur EN, IN1 et IN2, côté driver.** Pendant un reset, les broches de l'ESP32 flottent et le moteur peut démarrer seul ; le firmware ne peut pas l'empêcher.
 
 ## Compiler et téléverser
@@ -42,7 +47,7 @@ Le brochage se règle dans `src/config.cpp`. Les GPIO 6 à 11 sont réservés à
    ```
 2. Copier `include/secrets_example.h` vers `include/secrets.h` : WiFi, broker MQTT, identifiants web, coordonnées GPS. Ce fichier est ignoré par git.
 3. Hors de France, régler la règle de fuseau POSIX (`timezone`) dans `src/config.cpp`. Elle inclut l'heure d'été.
-4. Téléverser par USB :
+4. Débrancher le 12 V (ne jamais alimenter la carte à la fois par l'USB et la broche 5V), puis téléverser par USB :
    ```sh
    pio run -t upload
    ```

@@ -13,10 +13,13 @@
 | Push button | |
 | Power supply | for the ESP32 and the motor |
 | DS3231 module | recommended: keeps the time without network |
+| 12 V → 5 V step-down converter, fuse | ESP32 supply, protection of the 12 V line |
 | INA219 module | optional: motor current (up to 3.2 A) and supply voltage |
-| LED with its resistor, active buzzer | optional: alerts |
+| LED + 330 Ω, active buzzer + 2N2222 + 1 kΩ | optional: alerts |
 
 ## Wiring
+
+![Wiring diagram](../img/wiring.en.svg)
 
 | Function | GPIO | Note |
 |---|---|---|
@@ -32,6 +35,8 @@
 
 Pins are set in `src/config.cpp`. GPIO 6 to 11 are reserved for the flash.
 
+Remove the ENA jumper from the L298N: the ESP32 drives this input.
+
 > 🔧 **Add 10 kΩ pull-down resistors to GND on EN, IN1 and IN2, on the driver side.** During a reset the ESP32 pins float and the motor can start on its own; the firmware cannot prevent it.
 
 ## Build and upload
@@ -42,7 +47,7 @@ Pins are set in `src/config.cpp`. GPIO 6 to 11 are reserved for the flash.
    ```
 2. Copy `include/secrets_example.h` to `include/secrets.h`: WiFi, MQTT broker, web login, GPS coordinates. This file is ignored by git.
 3. Outside France, set the POSIX timezone rule (`timezone`) in `src/config.cpp`. It includes daylight saving time.
-4. Upload over USB:
+4. Disconnect the 12 V supply (never power the board from USB and the 5V pin at the same time), then upload over USB:
    ```sh
    pio run -t upload
    ```

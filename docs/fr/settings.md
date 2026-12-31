@@ -17,6 +17,8 @@
 
 Les délais et limites se règlent dans `src/config.cpp`.
 
+![Fermeture, arrêt sur obstacle, réouverture, nouvel essai](../img/obstacle.fr.svg)
+
 ## Réglages
 
 Modifiables depuis l'interface web ou Home Assistant, appliqués immédiatement, conservés après un redémarrage.
@@ -41,6 +43,8 @@ Modifiables depuis l'interface web ou Home Assistant, appliqués immédiatement,
 - Les deux seuils demandent le capteur INA219.
 
 ## Types de porte
+
+![Portes à crémaillère, à corde et à vérin](../img/door-types.fr.svg)
 
 | Type | Valeur de `door_type` | Obstacle vu par le courant | Fins de course |
 |---|---|---|---|

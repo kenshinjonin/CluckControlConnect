@@ -27,6 +27,8 @@ Firmware ESP32 pour porte automatique de poulailler : ouverture au lever du sole
 4. Ouvrir `http://<adresse IP de l'ESP32>` et régler le [type de porte et le matériel installé](docs/fr/settings.md).
 5. Tester l'ouverture, la fermeture et un carton sous la porte.
 
+![Portes à crémaillère, à corde et à vérin](docs/img/door-types.fr.svg)
+
 ## Documentation
 
 | Page | Contenu |
