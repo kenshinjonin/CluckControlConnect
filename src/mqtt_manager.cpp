@@ -19,8 +19,11 @@
 #include "config.h"
 #include "door_controller.h"
 #include "time_manager.h"
+#include "settings.h"
+#include "power_monitor.h"
 #include "task_utils.h"
 #include <esp_timer.h>
+#include <limits.h>
 
 // Clients MQTT et WiFi
 static WiFiClient espClient;
@@ -45,19 +48,14 @@ static const char *topic_limit_switch_lower = DEVICE_ID "/door/limit_switch_lowe
 static const char *topic_button = DEVICE_ID "/button/state";
 static const char *topic_last_event = DEVICE_ID "/door/last_event";
 static const char *topic_alert = DEVICE_ID "/alert";
-static const char *topic_auto_mode = DEVICE_ID "/auto_mode";
-static const char *topic_auto_mode_set = DEVICE_ID "/auto_mode/set";
-static const char *topic_min_opening = DEVICE_ID "/min_opening";
-static const char *topic_min_opening_set = DEVICE_ID "/min_opening/set";
+static const char *topic_voltage = DEVICE_ID "/voltage";
+static const char *topic_peak_current = DEVICE_ID "/peak_current";
+static const char *topic_settings_set = DEVICE_ID "/+/set";
 static const char *topic_wifi = DEVICE_ID "/wifi/rssi";
 static const char *topic_uptime = DEVICE_ID "/uptime";
 static const char *topic_firmware = DEVICE_ID "/firmware";
 static const char *topic_sunrise = DEVICE_ID "/sunrise";
 static const char *topic_sunset = DEVICE_ID "/sunset";
-static const char *topic_sunrise_offset = DEVICE_ID "/sunrise_offset";
-static const char *topic_sunset_offset = DEVICE_ID "/sunset_offset";
-static const char *topic_sunrise_offset_set = DEVICE_ID "/sunrise_offset/set";
-static const char *topic_sunset_offset_set = DEVICE_ID "/sunset_offset/set";
 
 // États de la porte, avec la dernière valeur reçue par le broker (nullptr : à publier).
 // Les valeurs sont toutes des littéraux, conserver le pointeur suffit.
@@ -72,8 +70,11 @@ static DoorState doorStates[] = {
     {topic_button, nullptr},
     {topic_last_event, nullptr},
     {topic_alert, nullptr},
-    {topic_auto_mode, nullptr},
 };
+
+// Derniers réglages publiés (INT_MIN : à publier)
+static int publishedSettings[Settings::COUNT];
+static int publishedPeakCurrent = INT_MIN;
 
 // Publication retenue. Un envoi peut bloquer 10 s sur une liaison morte : le
 // watchdog est réarmé à chaque message, une série ne provoque pas de redémarrage.
@@ -115,26 +116,18 @@ void MQTTManager::callback(char *topic, byte *payload, unsigned int length) {
         } else if (strcmp(value, "STOP") == 0) {
             DoorController::requestCommand(DoorCommand::Stop);
         }
-    } else if (strcmp(topic, topic_auto_mode_set) == 0) {
-        if (strcmp(value, "ON") == 0) DoorController::setAutoMode(true);
-        else if (strcmp(value, "OFF") == 0) DoorController::setAutoMode(false);
-    } else if (strcmp(topic, topic_min_opening_set) == 0) {
-        int hours, minutes;
-        char extra;
-        if (sscanf(value, "%2d:%2d%c", &hours, &minutes, &extra) == 2 && hours >= 0 && minutes >= 0 && minutes < 60) {
-            TimeManager::setMinOpening(hours * 60 + minutes);
-        }
-        publishSettings();
-    } else if (strcmp(topic, topic_sunrise_offset_set) == 0 || strcmp(topic, topic_sunset_offset_set) == 0) {
-        // Valeur vide ou non numérique ignorée : atoi() la lirait comme 0 et
-        // écraserait le réglage enregistré en NVS.
-        char *end;
-        long minutes = strtol(value, &end, 10);
-        if (end != value) {
-            if (strcmp(topic, topic_sunrise_offset_set) == 0) TimeManager::setSunriseOffset(minutes);
-            else TimeManager::setSunsetOffset(minutes);
-        }
-        publishSettings(); // Republie la valeur en vigueur, même si refusée
+        return;
+    }
+
+    // Réglage : DEVICE_ID/<id>/set
+    char id[32];
+    const char *start = topic + strlen(DEVICE_ID "/");
+    snprintf(id, sizeof(id), "%.*s", (int)strcspn(start, "/"), start);
+    const char *error = Settings::apply(id, value);
+    if (error != nullptr) Serial.printf("Reglage %s refuse : %s\n", id, error);
+    // Republie la valeur en vigueur : elle peut avoir été refusée ou bornée
+    for (int i = 0; i < Settings::COUNT; i++) {
+        if (strcmp(Settings::info(i).id, id) == 0) publishedSettings[i] = INT_MIN;
     }
 }
 
@@ -156,15 +149,13 @@ void MQTTManager::reconnect() {
         // reconnexion, porte ouverte en pleine nuit après une coupure WiFi.
         mqttClient.publish(topic_cmd, "", true);
         mqttClient.subscribe(topic_cmd);
-        mqttClient.subscribe(topic_sunrise_offset_set);
-        mqttClient.subscribe(topic_sunset_offset_set);
-        mqttClient.subscribe(topic_auto_mode_set);
-        mqttClient.subscribe(topic_min_opening_set);
+        mqttClient.subscribe(topic_settings_set);
         publishHADiscovery();
-        publishSettings();
         // Les changements survenus pendant la coupure sont publiés par
         // publishDoorStates(), alertes comprises.
         for (DoorState &state : doorStates) state.published = nullptr;
+        for (int &setting : publishedSettings) setting = INT_MIN;
+        publishedPeakCurrent = INT_MIN;
     }
 }
 
@@ -177,7 +168,6 @@ void MQTTManager::publishDoorStates() {
         digitalRead(config.buttonPinNumber) == LOW ? "ON" : "OFF",
         DoorController::getLastEvent(),
         DoorController::getLastAlert(),
-        DoorController::isAutoMode() ? "ON" : "OFF",
     };
     static_assert(sizeof(current) / sizeof(*current) == sizeof(doorStates) / sizeof(*doorStates), "un etat par topic");
 
@@ -200,6 +190,7 @@ void MQTTManager::mqttTask(void *parameter) {
 
         if (connected) {
             publishDoorStates();
+            publishSettings();
             if (millis() - lastPublish > 60000) {
                 char buffer[16];
                 snprintf(buffer, sizeof(buffer), "%d", WiFi.RSSI());
@@ -207,7 +198,11 @@ void MQTTManager::mqttTask(void *parameter) {
                 // Compteur 64 bits : millis() repasse par zéro tous les 49,7 jours
                 snprintf(buffer, sizeof(buffer), "%llu", (unsigned long long)(esp_timer_get_time() / 1000000));
                 publishRetained(topic_uptime, buffer);
-                publishSettings();
+                publishSchedule();
+                if (PowerMonitor::isAvailable()) {
+                    snprintf(buffer, sizeof(buffer), "%d", PowerMonitor::getVoltage());
+                    publishRetained(topic_voltage, buffer);
+                }
                 lastPublish = millis();
             }
         }
@@ -215,131 +210,129 @@ void MQTTManager::mqttTask(void *parameter) {
     }
 }
 
-// --- Publication d'un message de configuration Home Assistant Discovery ---
-// L'échec de publication est signalé : PubSubClient abandonne silencieusement
-// tout paquet plus grand que son tampon, ce qui rendrait l'intégration
-// inopérante sans le moindre message d'erreur.
-static void publishDiscovery(const char *component, const char *objectId, const String &payload) {
-    String topic = String("homeassistant/") + component + "/" + objectId + "/config";
+// --- Publication d'une entité Home Assistant Discovery ---
+// `fields` : champs JSON propres à l'entité, terminés par une virgule.
+// L'échec est signalé : PubSubClient abandonne silencieusement tout paquet plus
+// grand que son tampon, l'entité manquerait sans le moindre message d'erreur.
+static void publishDiscovery(const char *component, const char *id, const String &name,
+                             const char *stateTopic, const String &fields) {
+    String topic = String("homeassistant/") + component + "/" DEVICE_ID "_" + id + "/config";
+    String payload = String("{\"name\":\"") + name + "\",\"state_topic\":\"" + stateTopic + "\"," + fields +
+                     "\"unique_id\":\"" DEVICE_ID "_" + id + "_001\",\"availability_topic\":\"" + topic_status +
+                     "\",\"device\":{\"identifiers\":[\"" DEVICE_ID "_esp32_001\"],\"name\":\"Poulailler ESP32\","
+                     "\"manufacturer\":\"DIY\",\"model\":\"ESP32 Poulailler\",\"sw_version\":\"" FIRMWARE_VERSION "\"}}";
     if (!publishRetained(topic.c_str(), payload.c_str())) {
         Serial.printf("Discovery %s non publie (%u octets, tampon %u)\n",
-                      objectId, (unsigned)payload.length(), (unsigned)MQTT_BUFFER_SIZE);
+                      id, (unsigned)payload.length(), (unsigned)MQTT_BUFFER_SIZE);
     }
 }
 
-// Publication des configurations Home Assistant Discovery.
-void MQTTManager::publishHADiscovery() {
-    String device = String("\"identifiers\":[\"" DEVICE_ID "_esp32_001\"],\"name\":\"Poulailler ESP32\","
-                           "\"manufacturer\":\"DIY\",\"model\":\"ESP32 Poulailler\",\"sw_version\":\"") +
-                    FIRMWARE_VERSION + "\"";
-    String suffix = String(",\"availability_topic\":\"") + topic_status + "\",\"device\":{" + device + "}}";
+static void publishSettingDiscovery(const SettingInfo &s) {
+    String base = String(DEVICE_ID "/") + s.id;
+    String fields = String("\"command_topic\":\"") + base + "/set\",\"entity_category\":\"config\",\"icon\":\"" + s.icon + "\",";
+    const char *component = "switch";
+    switch (s.kind) {
+        case SettingKind::Switch:
+            break;
+        case SettingKind::Number:
+            component = "number";
+            fields = fields + "\"min\":" + s.min + ",\"max\":" + s.max + ",\"step\":" + s.step +
+                     ",\"unit_of_measurement\":\"" + s.unit + "\",\"mode\":\"box\",";
+            break;
+        case SettingKind::Time:
+            component = "text";
+            fields = fields + "\"min\":5,\"max\":5,\"pattern\":\"^(0[0-9]|1[01]):[0-5][0-9]$\",";
+            break;
+        case SettingKind::Select: {
+            component = "select";
+            fields = fields + "\"options\":[\"";
+            for (const char *c = s.options; *c; c++) {
+                char letter[] = {*c, '\0'};
+                fields = fields + (*c == ',' ? "\",\"" : letter);
+            }
+            fields = fields + "\"],";
+            break;
+        }
+    }
+    publishDiscovery(component, s.id, String("Poulailler ") + s.name, base.c_str(), fields);
+}
 
-    // Le cover s'appuie sur poulailler/door/position (état réel des fins de course).
+// Entités du capteur de courant : retirées de Home Assistant s'il est désactivé
+static void publishPowerDiscovery() {
+    if (Settings::get(Setting::CurrentSensor)) {
+        publishDiscovery("sensor", "voltage", "Poulailler Tension", topic_voltage,
+            "\"unit_of_measurement\":\"mV\",\"device_class\":\"voltage\",\"entity_category\":\"diagnostic\",");
+        publishDiscovery("sensor", "peak_current", "Poulailler Courant max", topic_peak_current,
+            "\"unit_of_measurement\":\"mA\",\"device_class\":\"current\",\"entity_category\":\"diagnostic\",");
+    } else {
+        publishRetained("homeassistant/sensor/" DEVICE_ID "_voltage/config", "");
+        publishRetained("homeassistant/sensor/" DEVICE_ID "_peak_current/config", "");
+    }
+}
+
+void MQTTManager::publishHADiscovery() {
+    const char *diagnostic = "\"entity_category\":\"diagnostic\",";
+    const char *onOff = "\"payload_on\":\"ON\",\"payload_off\":\"OFF\",";
+    String limitSwitch = String(onOff) + "\"device_class\":\"door\",";
+
+    // Le cover s'appuie sur poulailler/door/position (état réel de la porte).
     // Une position inconnue est transmise comme telle ("None") : via state_stopped,
     // Home Assistant afficherait « fermée » une porte bloquée pendant sa fermeture.
-    publishDiscovery("cover", DEVICE_ID "_door",
-        String("{\"name\":\"Porte Poulailler\",\"state_topic\":\"") + topic_door_position +
-        "\",\"command_topic\":\"" + topic_cmd +
+    publishDiscovery("cover", "door", "Porte Poulailler", topic_door_position,
+        String("\"command_topic\":\"") + topic_cmd +
         "\",\"payload_open\":\"OPEN\",\"payload_close\":\"CLOSE\",\"payload_stop\":\"STOP\","
         "\"state_open\":\"OPEN\",\"state_closed\":\"CLOSED\",\"state_opening\":\"OPENING\","
         "\"state_closing\":\"CLOSING\",\"device_class\":\"garage\","
-        "\"value_template\":\"{{ 'None' if value == 'UNKNOWN' else value }}\","
-        "\"unique_id\":\"" DEVICE_ID "_door_001\"" + suffix);
+        "\"value_template\":\"{{ 'None' if value == 'UNKNOWN' else value }}\",");
 
-    publishDiscovery("sensor", DEVICE_ID "_wifi_rssi",
-        String("{\"name\":\"Poulailler WiFi RSSI\",\"state_topic\":\"") + topic_wifi +
-        "\",\"unit_of_measurement\":\"dBm\",\"device_class\":\"signal_strength\","
-        "\"entity_category\":\"diagnostic\",\"unique_id\":\"" DEVICE_ID "_wifi_rssi_001\"" + suffix);
+    publishDiscovery("sensor", "wifi_rssi", "Poulailler WiFi RSSI", topic_wifi,
+        String("\"unit_of_measurement\":\"dBm\",\"device_class\":\"signal_strength\",") + diagnostic);
+    publishDiscovery("sensor", "uptime", "Poulailler Uptime", topic_uptime,
+        String("\"unit_of_measurement\":\"s\",") + diagnostic);
+    publishDiscovery("sensor", "firmware", "Poulailler Firmware", topic_firmware, diagnostic);
+    publishDiscovery("sensor", "door_position", "Poulailler Position Porte", topic_door_position, "");
+    publishDiscovery("binary_sensor", "limit_upper", "Poulailler Fin de course haut", topic_limit_switch_upper, limitSwitch);
+    publishDiscovery("binary_sensor", "limit_lower", "Poulailler Fin de course bas", topic_limit_switch_lower, limitSwitch);
+    publishDiscovery("binary_sensor", "button", "Poulailler Bouton poussoir", topic_button, onOff);
+    publishDiscovery("sensor", "last_event", "Poulailler Dernier evenement", topic_last_event, "");
+    publishDiscovery("sensor", "alert", "Poulailler Alerte", topic_alert, "");
+    publishDiscovery("sensor", "sunrise", "Poulailler Heure d'ouverture", topic_sunrise,
+        "\"icon\":\"mdi:weather-sunset-up\",");
+    publishDiscovery("sensor", "sunset", "Poulailler Heure de fermeture", topic_sunset,
+        "\"icon\":\"mdi:weather-sunset-down\",");
 
-    publishDiscovery("sensor", DEVICE_ID "_uptime",
-        String("{\"name\":\"Poulailler Uptime\",\"state_topic\":\"") + topic_uptime +
-        "\",\"unit_of_measurement\":\"s\",\"entity_category\":\"diagnostic\","
-        "\"unique_id\":\"" DEVICE_ID "_uptime_001\"" + suffix);
-
-    publishDiscovery("sensor", DEVICE_ID "_firmware",
-        String("{\"name\":\"Poulailler Firmware\",\"state_topic\":\"") + topic_firmware +
-        "\",\"entity_category\":\"diagnostic\",\"unique_id\":\"" DEVICE_ID "_firmware_001\"" + suffix);
-
-    publishDiscovery("sensor", DEVICE_ID "_door_position",
-        String("{\"name\":\"Poulailler Position Porte\",\"state_topic\":\"") + topic_door_position +
-        "\",\"unique_id\":\"" DEVICE_ID "_door_position_001\"" + suffix);
-
-    publishDiscovery("binary_sensor", DEVICE_ID "_limit_upper",
-        String("{\"name\":\"Poulailler Fin de course haut\",\"state_topic\":\"") + topic_limit_switch_upper +
-        "\",\"payload_on\":\"ON\",\"payload_off\":\"OFF\",\"device_class\":\"door\","
-        "\"unique_id\":\"" DEVICE_ID "_limit_upper_001\"" + suffix);
-
-    publishDiscovery("binary_sensor", DEVICE_ID "_limit_lower",
-        String("{\"name\":\"Poulailler Fin de course bas\",\"state_topic\":\"") + topic_limit_switch_lower +
-        "\",\"payload_on\":\"ON\",\"payload_off\":\"OFF\",\"device_class\":\"door\","
-        "\"unique_id\":\"" DEVICE_ID "_limit_lower_001\"" + suffix);
-
-    publishDiscovery("binary_sensor", DEVICE_ID "_button",
-        String("{\"name\":\"Poulailler Bouton poussoir\",\"state_topic\":\"") + topic_button +
-        "\",\"payload_on\":\"ON\",\"payload_off\":\"OFF\","
-        "\"unique_id\":\"" DEVICE_ID "_button_001\"" + suffix);
-
-    publishDiscovery("sensor", DEVICE_ID "_last_event",
-        String("{\"name\":\"Poulailler Dernier evenement\",\"state_topic\":\"") + topic_last_event +
-        "\",\"unique_id\":\"" DEVICE_ID "_last_event_001\"" + suffix);
-
-    publishDiscovery("sensor", DEVICE_ID "_alert",
-        String("{\"name\":\"Poulailler Alerte\",\"state_topic\":\"") + topic_alert +
-        "\",\"unique_id\":\"" DEVICE_ID "_alert_001\"" + suffix);
-
-    publishDiscovery("sensor", DEVICE_ID "_sunrise",
-        String("{\"name\":\"Poulailler Heure d'ouverture\",\"state_topic\":\"") + topic_sunrise +
-        "\",\"icon\":\"mdi:weather-sunset-up\",\"unique_id\":\"" DEVICE_ID "_sunrise_001\"" + suffix);
-
-    publishDiscovery("sensor", DEVICE_ID "_sunset",
-        String("{\"name\":\"Poulailler Heure de fermeture\",\"state_topic\":\"") + topic_sunset +
-        "\",\"icon\":\"mdi:weather-sunset-down\",\"unique_id\":\"" DEVICE_ID "_sunset_001\"" + suffix);
-
-    // Réglages modifiables depuis Home Assistant, conservés en NVS
-    publishDiscovery("switch", DEVICE_ID "_auto_mode",
-        String("{\"name\":\"Poulailler Mode automatique\",\"state_topic\":\"") + topic_auto_mode +
-        "\",\"command_topic\":\"" + topic_auto_mode_set +
-        "\",\"entity_category\":\"config\",\"icon\":\"mdi:home-automation\","
-        "\"unique_id\":\"" DEVICE_ID "_auto_mode_001\"" + suffix);
-
-    publishDiscovery("text", DEVICE_ID "_min_opening",
-        String("{\"name\":\"Poulailler Pas d'ouverture avant\",\"state_topic\":\"") + topic_min_opening +
-        "\",\"command_topic\":\"" + topic_min_opening_set +
-        "\",\"min\":5,\"max\":5,\"pattern\":\"^(0[0-9]|1[01]):[0-5][0-9]$\","
-        "\"entity_category\":\"config\",\"icon\":\"mdi:clock-start\","
-        "\"unique_id\":\"" DEVICE_ID "_min_opening_001\"" + suffix);
-
-    publishDiscovery("number", DEVICE_ID "_sunrise_offset",
-        String("{\"name\":\"Poulailler Decalage ouverture\",\"state_topic\":\"") + topic_sunrise_offset +
-        "\",\"command_topic\":\"" + topic_sunrise_offset_set +
-        "\",\"min\":" + TIME_OFFSET_MIN + ",\"max\":" + TIME_OFFSET_MAX +
-        ",\"step\":5,\"unit_of_measurement\":\"min\",\"mode\":\"box\","
-        "\"entity_category\":\"config\",\"icon\":\"mdi:timer-outline\","
-        "\"unique_id\":\"" DEVICE_ID "_sunrise_offset_001\"" + suffix);
-
-    publishDiscovery("number", DEVICE_ID "_sunset_offset",
-        String("{\"name\":\"Poulailler Decalage fermeture\",\"state_topic\":\"") + topic_sunset_offset +
-        "\",\"command_topic\":\"" + topic_sunset_offset_set +
-        "\",\"min\":" + TIME_OFFSET_MIN + ",\"max\":" + TIME_OFFSET_MAX +
-        ",\"step\":5,\"unit_of_measurement\":\"min\",\"mode\":\"box\","
-        "\"entity_category\":\"config\",\"icon\":\"mdi:timer-outline\","
-        "\"unique_id\":\"" DEVICE_ID "_sunset_offset_001\"" + suffix);
+    for (int i = 0; i < Settings::COUNT; i++) publishSettingDiscovery(Settings::info(i));
 }
 
-// --- Publication des réglages et horaires effectifs ---
+// --- Publication des réglages qui ont changé ---
 void MQTTManager::publishSettings() {
+    char value[32];
+    bool scheduleChanged = false;
+    for (int i = 0; i < Settings::COUNT; i++) {
+        int current = Settings::get(i);
+        if (current == publishedSettings[i]) continue;
+        Settings::format(i, value, sizeof(value));
+        String topic = String(DEVICE_ID "/") + Settings::info(i).id;
+        if (!publishRetained(topic.c_str(), value)) continue;
+        publishedSettings[i] = current;
+        if (i == (int)Setting::CurrentSensor) publishPowerDiscovery();
+        else scheduleChanged = true;
+    }
+    if (scheduleChanged) publishSchedule(); // Les réglages peuvent décaler les horaires
+
+    int peak = DoorController::getPeakCurrent();
+    if (Settings::get(Setting::CurrentSensor) && !DoorController::getIsDoorMoving() && peak != publishedPeakCurrent) {
+        snprintf(value, sizeof(value), "%d", peak);
+        if (publishRetained(topic_peak_current, value)) publishedPeakCurrent = peak;
+    }
+}
+
+// --- Publication de la version et des horaires effectifs ---
+void MQTTManager::publishSchedule() {
     char buffer[8];
     publishRetained(topic_firmware, FIRMWARE_VERSION);
-
-    snprintf(buffer, sizeof(buffer), "%d", TimeManager::getSunriseOffset());
-    publishRetained(topic_sunrise_offset, buffer);
-    snprintf(buffer, sizeof(buffer), "%d", TimeManager::getSunsetOffset());
-    publishRetained(topic_sunset_offset, buffer);
-
     TimeManager::formatTime(TimeManager::getSunriseMinutes(), buffer, sizeof(buffer));
     publishRetained(topic_sunrise, buffer);
     TimeManager::formatTime(TimeManager::getSunsetMinutes(), buffer, sizeof(buffer));
     publishRetained(topic_sunset, buffer);
-    TimeManager::formatTime(TimeManager::getMinOpening(), buffer, sizeof(buffer));
-    publishRetained(topic_min_opening, buffer);
 }

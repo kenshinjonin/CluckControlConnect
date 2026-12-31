@@ -17,13 +17,16 @@
 #include "daytime.h"
 #include <Arduino.h>
 #include "time_manager.h"
+#include "settings.h"
+#include "power_monitor.h"
 #include <Preferences.h>
 
 // File de commandes : seule interface d'écriture depuis les autres tâches
 static QueueHandle_t commandQueue = nullptr;
 
 static Preferences doorPreferences;
-static const char *NVS_KEY_AUTO_MODE = "autoMode";
+static const char *NVS_KEY_POSITION = "lastPos";
+enum { POSITION_UNKNOWN, POSITION_TOP, POSITION_BOTTOM };
 
 static const unsigned long SCHEDULE_PERIOD = 30000;        // Asservissement jour/nuit (ms)
 static const unsigned long TIME_UNKNOWN_DELAY = 300000;    // Délai laissé à NTP avant alerte (ms)
@@ -34,13 +37,18 @@ volatile bool DoorController::isDoorMoving = false;
 volatile bool DoorController::previousDoorDirectionUp = true;
 volatile bool DoorController::limitSwitchFault = false;
 volatile bool DoorController::timeUnknown = false;
-volatile bool DoorController::autoMode = true;
+volatile bool DoorController::lastFailureObstacle = false;
+volatile int DoorController::peakCurrent = 0;
+volatile int DoorController::savedPosition = POSITION_UNKNOWN;
 volatile uint8_t DoorController::movementFailureCount = 0;
 volatile uint8_t DoorController::autoMoveCount = 0;
 
 bool DoorController::manualOverride = false;
 unsigned long DoorController::manualOverrideSince = 0;
 bool DoorController::automaticMove = false;
+bool DoorController::motorRan = false;
+int DoorController::idleReadCount = 0;
+int DoorController::overloadReadCount = 0;
 bool DoorController::releasing = false;
 unsigned long DoorController::lastButtonPressTimestamp = 0;
 unsigned long DoorController::doorMovementStartTimestamp = 0;
@@ -53,7 +61,7 @@ bool DoorController::daytimeInitialized = false;
 
 // --- Accesseurs ---
 bool DoorController::getIsDoorMoving() { return isDoorMoving; }
-bool DoorController::isAutoMode() { return autoMode; }
+int DoorController::getPeakCurrent() { return peakCurrent; }
 const char *DoorController::getLastEvent() { return lastEvent; }
 
 // Alerte déduite de l'état courant, la plus grave d'abord : elle ne peut ni
@@ -61,19 +69,40 @@ const char *DoorController::getLastEvent() { return lastEvent; }
 const char *DoorController::getLastAlert() {
     if (limitSwitchFault) return "LIMIT_SWITCH_FAULT";
     if (movementFailureCount >= config.maxMovementFailures) return "DOOR_JAMMED";
-    if (movementFailureCount > 0) return "MOVEMENT_TIMEOUT";
+    if (movementFailureCount > 0) return lastFailureObstacle ? "OBSTACLE_DETECTED" : "MOVEMENT_TIMEOUT";
     if (autoMoveCount >= config.maxAutoMoves) return "DOOR_DRIFTING";
+    if (PowerMonitor::isFaulty()) return "CURRENT_SENSOR_FAULT";
+    if (PowerMonitor::isVoltageLow()) return "LOW_VOLTAGE";
     if (timeUnknown) return "TIME_UNKNOWN";
     return "-";
 }
 
-// Position déduite des fins de course : lecture GPIO pure, appelable depuis n'importe quelle tâche
+// Seul un vérin peut s'en passer : il coupe lui-même son moteur en bout de
+// course, ce que la mesure de courant permet de voir. Sans capteur activé, on
+// attend donc des fins de course : la porte se signale bloquée, jamais fermée à tort.
+bool DoorController::hasLimitSwitches() {
+    return Settings::get(Setting::LimitSwitches) || Settings::get(Setting::DoorType) != DOOR_ACTUATOR ||
+           !Settings::get(Setting::CurrentSensor);
+}
+
+bool DoorController::isAt(bool top) {
+    if (!hasLimitSwitches()) return savedPosition == (top ? POSITION_TOP : POSITION_BOTTOM);
+    return digitalRead(top ? config.upperLimitSwitchPinNumber : config.lowerLimitSwitchPinNumber) == LOW;
+}
+
+void DoorController::savePosition(int position) {
+    if (position == savedPosition) return;
+    savedPosition = position;
+    doorPreferences.putInt(NVS_KEY_POSITION, position);
+}
+
+// Appelable depuis n'importe quelle tâche
 const char *DoorController::getDoorPosition() {
     if (isDoorMoving) {
         return previousDoorDirectionUp ? "OPENING" : "CLOSING";
     }
-    if (digitalRead(config.upperLimitSwitchPinNumber) == LOW) return "OPEN";
-    if (digitalRead(config.lowerLimitSwitchPinNumber) == LOW) return "CLOSED";
+    if (isAt(true)) return "OPEN";
+    if (isAt(false)) return "CLOSED";
     return "UNKNOWN";
 }
 
@@ -93,7 +122,10 @@ void DoorController::init() {
     pinMode(config.motorInput2PinNumber, OUTPUT);
 
     doorPreferences.begin("coop", false);
-    autoMode = doorPreferences.getInt(NVS_KEY_AUTO_MODE, 1) != 0;
+    savedPosition = doorPreferences.getInt(NVS_KEY_POSITION, POSITION_UNKNOWN);
+
+    pinMode(config.alertLedPinNumber, OUTPUT);
+    pinMode(config.alertBuzzerPinNumber, OUTPUT);
 
     commandQueue = xQueueCreate(8, sizeof(DoorCommand));
 
@@ -110,12 +142,6 @@ bool DoorController::requestCommand(DoorCommand cmd) {
     return true;
 }
 
-void DoorController::setAutoMode(bool enabled) {
-    if (enabled == autoMode) return; // Pas d'usure inutile de la flash
-    autoMode = enabled;
-    doorPreferences.putInt(NVS_KEY_AUTO_MODE, enabled ? 1 : 0);
-}
-
 // --- Temps mort avant réalimentation du moteur ---
 // Inverser le sens sans phase de roue libre soumet le pont en H au courant de
 // démarrage additionné de la force contre-électromotrice du moteur encore
@@ -127,42 +153,33 @@ void DoorController::applyDeadTime() {
     }
 }
 
-// --- Commande d'ouverture de la porte ---
-void DoorController::open() {
+// --- Mise en route du moteur, sauf si la porte est déjà en place ---
+void DoorController::startMotor(bool up) {
     if (limitSwitchFault) return;
     if (isDoorMoving) {
-        if (previousDoorDirectionUp) return; // Déjà en ouverture
+        if (previousDoorDirectionUp == up) return; // Déjà dans ce sens
         stop(); // Inversion demandée : le temps mort s'applique ci-dessous
     }
-    // Déjà ouverte : démarrer ferait forcer le moteur contre la butée un cycle
-    if (digitalRead(config.upperLimitSwitchPinNumber) == LOW) return;
+    // Déjà en place : démarrer ferait forcer le moteur contre la butée
+    if (isAt(up)) return;
+    // Vérin sans fin de course externe : l'arrivée serait invisible
+    if (!hasLimitSwitches() && !PowerMonitor::isAvailable()) return;
+    savePosition(POSITION_UNKNOWN);
     applyDeadTime();
-    digitalWrite(config.motorInput1PinNumber, HIGH);
-    digitalWrite(config.motorInput2PinNumber, LOW);
+    digitalWrite(config.motorInput1PinNumber, up ? HIGH : LOW);
+    digitalWrite(config.motorInput2PinNumber, up ? LOW : HIGH);
     digitalWrite(config.motorEnablePinNumber, HIGH); // Alimentation en dernier
     isDoorMoving = true;
-    previousDoorDirectionUp = true;
+    previousDoorDirectionUp = up;
     doorMovementStartTimestamp = millis();
-    lastEvent = "OPEN";
+    peakCurrent = 0;
+    motorRan = false;
+    idleReadCount = overloadReadCount = 0;
+    lastEvent = up ? "OPEN" : "CLOSE";
 }
 
-// --- Commande de fermeture de la porte ---
-void DoorController::close() {
-    if (limitSwitchFault) return;
-    if (isDoorMoving) {
-        if (!previousDoorDirectionUp) return; // Déjà en fermeture
-        stop(); // Inversion demandée : le temps mort s'applique ci-dessous
-    }
-    if (digitalRead(config.lowerLimitSwitchPinNumber) == LOW) return; // Déjà fermée
-    applyDeadTime();
-    digitalWrite(config.motorInput1PinNumber, LOW);
-    digitalWrite(config.motorInput2PinNumber, HIGH);
-    digitalWrite(config.motorEnablePinNumber, HIGH); // Alimentation en dernier
-    isDoorMoving = true;
-    previousDoorDirectionUp = false;
-    doorMovementStartTimestamp = millis();
-    lastEvent = "CLOSE";
-}
+void DoorController::open() { startMotor(true); }
+void DoorController::close() { startMotor(false); }
 
 // --- Arrêt du moteur de la porte ---
 void DoorController::stop() {
@@ -196,9 +213,9 @@ void DoorController::handleButtonPress() {
     DoorCommand cmd;
     if (isDoorMoving) {
         cmd = DoorCommand::Stop; // Porte en mouvement : arrêt d'urgence
-    } else if (digitalRead(config.upperLimitSwitchPinNumber) == LOW) {
+    } else if (isAt(true)) {
         cmd = DoorCommand::Close;
-    } else if (digitalRead(config.lowerLimitSwitchPinNumber) == LOW) {
+    } else if (isAt(false)) {
         cmd = DoorCommand::Open;
     } else {
         // Porte arrêtée à mi-course : repartir dans le sens inverse du dernier mouvement
@@ -226,20 +243,38 @@ void DoorController::handleManualCommand(DoorCommand cmd) {
     }
 }
 
-// --- Sécurité : coupe le moteur en fin de course ou au-delà de la durée max ---
+// --- Sécurité : coupe le moteur en fin de course, sur obstacle ou au-delà de la durée max ---
 void DoorController::checkDoorMovementSafety() {
     if (!isDoorMoving) return;
 
-    bool upperLimitActive = digitalRead(config.upperLimitSwitchPinNumber) == LOW;
-    bool lowerLimitActive = digitalRead(config.lowerLimitSwitchPinNumber) == LOW;
+    unsigned long elapsed = millis() - doorMovementStartTimestamp;
+    bool rope = Settings::get(Setting::DoorType) == DOOR_ROPE;
+    bool arrived;
 
-    // Arrêt immédiat, sans confirmation sur plusieurs lectures : un arrêt
-    // intempestif est rattrapé au cycle suivant de l'asservissement, alors
-    // qu'un arrêt retardé laisse le moteur forcer contre la butée.
-    if ((previousDoorDirectionUp && upperLimitActive) ||
-        (!previousDoorDirectionUp && lowerLimitActive)) {
+    // Le pic de courant au démarrage ne dit rien de l'effort
+    bool currentKnown = elapsed >= config.motorInrushDelay && PowerMonitor::isAvailable();
+    int current = currentKnown ? PowerMonitor::getCurrent() : 0;
+    if (current > peakCurrent) peakCurrent = current;
+
+    if (hasLimitSwitches()) {
+        // Arrêt immédiat, sans confirmation sur plusieurs lectures : un arrêt
+        // intempestif est rattrapé au cycle suivant de l'asservissement, alors
+        // qu'un arrêt retardé laisse le moteur forcer contre la butée.
+        arrived = isAt(previousDoorDirectionUp);
+    } else {
+        // Vérin : le courant retombe quand il coupe son moteur en bout de course.
+        // Un courant nul depuis le départ peut être un fil coupé : ce n'est pas
+        // une arrivée, le mouvement finira en échec.
+        if (current >= config.motorIdleCurrent) motorRan = true;
+        idleReadCount = currentKnown && current < config.motorIdleCurrent ? idleReadCount + 1 : 0;
+        arrived = motorRan && idleReadCount >= 3;
+    }
+
+    if (arrived) {
         bool released = releasing;
+        bool up = previousDoorDirectionUp;
         stop();
+        if (!hasLimitSwitches()) savePosition(up ? POSITION_TOP : POSITION_BOTTOM);
         if (released) return; // Obstacle dégagé, mais la fermeture reste à refaire
         movementFailureCount = 0;
         automationPaused = false;
@@ -247,21 +282,46 @@ void DoorController::checkDoorMovementSafety() {
         return;
     }
 
-    if (millis() - doorMovementStartTimestamp >= config.maxDoorMovementDuration) {
-        Serial.println("Duree max de mouvement depassee, arret de securite du moteur");
-        stop();
-        movementFailureCount++;
-        // Nouvelle tentative différée, décidée par runSchedule()
-        automationPaused = true;
-        automationPausedSince = millis();
-
-        // Fermeture bloquée : rouvrir libère une poule coincée. Le dernier essai
-        // laisse la porte en bas, au cas où seule la fin de course serait en panne.
-        if (!previousDoorDirectionUp && movementFailureCount < config.maxMovementFailures) {
-            open();
-            releasing = isDoorMoving;
-        }
+    // Surintensité : le moteur force. Sans objet quand une corde descend la
+    // porte : un obstacle la détend, le courant baisse au lieu de monter.
+    int threshold = Settings::get(Setting::ObstacleCurrent);
+    bool overload = threshold > 0 && current >= threshold && (previousDoorDirectionUp || !rope);
+    overloadReadCount = overload ? overloadReadCount + 1 : 0;
+    if (overloadReadCount >= 3) {
+        movementFailed(true);
+        return;
     }
+
+    unsigned long limit = Settings::get(Setting::MaxTravel) * 1000UL;
+    // Corde déroulée sur un obstacle : il faut d'abord la rembobiner, et la
+    // montée est plus lente que la descente
+    if (releasing && rope) limit += limit / 2;
+    if (elapsed >= limit) movementFailed(false);
+}
+
+void DoorController::movementFailed(bool obstacle) {
+    Serial.println(obstacle ? "Obstacle detecte, arret du moteur" : "Duree max de mouvement depassee, arret du moteur");
+    bool up = previousDoorDirectionUp;
+    stop();
+    lastFailureObstacle = obstacle;
+    movementFailureCount++;
+    // Nouvelle tentative différée, décidée par runSchedule()
+    automationPaused = true;
+    automationPausedSince = millis();
+
+    // Fermeture bloquée : rouvrir libère une poule coincée. Le dernier essai
+    // laisse la porte en bas, au cas où seule la fin de course serait en panne.
+    if (!up && movementFailureCount < config.maxMovementFailures) {
+        open();
+        releasing = isDoorMoving;
+    }
+}
+
+// --- Voyant clignotant et bip toutes les 30 s tant qu'une alerte est présente ---
+void DoorController::updateIndicators() {
+    bool alert = strcmp(getLastAlert(), "-") != 0;
+    digitalWrite(config.alertLedPinNumber, alert && Settings::get(Setting::AlertLed) && millis() % 1000 < 500);
+    digitalWrite(config.alertBuzzerPinNumber, alert && Settings::get(Setting::AlertBuzzer) && millis() % 30000 < 200);
 }
 
 // --- Détection de panne : les deux fins de course actives simultanément ---
@@ -272,7 +332,7 @@ void DoorController::checkLimitSwitchFault() {
     bool upperLimitActive = digitalRead(config.upperLimitSwitchPinNumber) == LOW;
     bool lowerLimitActive = digitalRead(config.lowerLimitSwitchPinNumber) == LOW;
 
-    if (upperLimitActive && lowerLimitActive) {
+    if (hasLimitSwitches() && upperLimitActive && lowerLimitActive) {
         if (limitFaultReadCount < 3) limitFaultReadCount++;
         if (limitFaultReadCount >= 3 && !limitSwitchFault) {
             limitSwitchFault = true;
@@ -322,7 +382,7 @@ void DoorController::runSchedule() {
     if (isDoorMoving || limitSwitchFault) return;
 
     // Porte en place, y compris remise à la main : plus de blocage à signaler
-    if (digitalRead(daytime ? config.upperLimitSwitchPinNumber : config.lowerLimitSwitchPinNumber) == LOW) {
+    if (isAt(daytime)) {
         // (sauf fermeture manuelle ratée : rouverte, la porte est « en place » de jour)
         if (!manualOverride) {
             movementFailureCount = 0;
@@ -331,7 +391,7 @@ void DoorController::runSchedule() {
         return;
     }
 
-    if (!autoMode) {
+    if (!Settings::get(Setting::AutoMode)) {
         manualOverride = false; // Repartir d'un état neuf à la réactivation
         return;
     }
@@ -381,6 +441,7 @@ void DoorController::doorControlTask(void *parameter) {
         }
 
         checkDoorMovementSafety();
+        updateIndicators();
 
         vTaskDelay(pdMS_TO_TICKS(50)); // Vérification toutes les 50 ms
     }

@@ -22,8 +22,8 @@ CluckControl Connect is an open source home automation system for automated chic
   - single-writer motor control: only one FreeRTOS task drives the H-bridge, every other source (MQTT, web, scheduler) goes through a command queue — no race can reverse the motor while it runs;
   - enforced dead time (`motorReverseDeadTime`, 400 ms) before re-energising the motor, so a direction reversal never stacks inrush current on top of back-EMF;
   - motor automatically stopped when a limit switch is reached;
-  - maximum movement duration (`maxDoorMovementDuration`, 22 s by default) with a `MOVEMENT_TIMEOUT` alert and a retry one minute later; after 3 consecutive failures a `DOOR_JAMMED` alert is raised: no further attempt by day, at most 3 more attempts 30 minutes apart at night;
-  - when closing is blocked, the door reopens before the next attempt, to free a trapped hen. Detection relies on the maximum movement duration, not on the force: the motor pushes until it expires;
+  - maximum movement duration (*Duree max de course* setting, 22 s by default) with a `MOVEMENT_TIMEOUT` alert and a retry one minute later; after 3 consecutive failures a `DOOR_JAMMED` alert is raised: no further attempt by day, at most 3 more attempts 30 minutes apart at night;
+  - when closing is blocked, the door reopens before the next attempt, to free a trapped hen. Without a current sensor, the motor pushes until the maximum duration expires; with one, it stops within a second (see *Hardware settings*);
   - a door that does not hold its position stops being driven after 5 automatic moves between two transitions (`DOOR_DRIFTING` alert);
   - detection of the impossible "both limit switches active" state (`LIMIT_SWITCH_FAULT` alert, movements refused while the fault persists);
   - push button acts as an emergency stop while the door is moving, and is edge-triggered so a stuck or shorted button cannot cycle the motor;
@@ -45,6 +45,8 @@ CluckControl Connect is an open source home automation system for automated chic
 - 1 × DS3231 RTC module (optional but recommended for time accuracy)
 - 1 × 2.4 GHz WiFi access
 - Suitable wiring (wires, terminals; twisted pair recommended for the limit switches)
+- (Optional) 1 × INA219 module (motor current and supply voltage)
+- (Optional) 1 × LED with its resistor, 1 × active buzzer
 - (Optional) 1 × Protective enclosure
 
 ### Wiring (default GPIO mapping)
@@ -58,17 +60,39 @@ CluckControl Connect is an open source home automation system for automated chic
 | Upper limit switch | 32 | internal pull-up, switch to GND |
 | Lower limit switch | 33 | internal pull-up, switch to GND |
 | RTC DS3231 | 21 (SDA) / 22 (SCL) | default I²C bus |
+| INA219 (optional) | 21 (SDA) / 22 (SCL) | address 0x40, VIN+/VIN− in series on the motor driver's positive supply |
+| Alert LED (optional) | 18 | to GND through its resistor |
+| Alert buzzer (optional) | 19 | active buzzer, through a transistor above 12 mA |
 
 > ⚠️ GPIO 6–11 are reserved for the internal SPI flash and must never be used. The mapping can be changed in `src/config.cpp`.
 
 > 🔧 **Strongly recommended: 10 kΩ pull-down resistors to GND on EN, IN1 and IN2, on the driver side.** During a reset (watchdog, OTA, brownout) the ESP32 pins revert to floating inputs for a few hundred milliseconds before the firmware puts the motor at rest. An H-bridge with floating inputs has undefined behaviour — three resistors eliminate a whole class of failures that firmware cannot cover.
 
+## Hardware settings
+
+Set from the web interface or Home Assistant, applied immediately and kept after a reboot. Settings that affect the motor are refused while the door is moving. MQTT topics: `poulailler/<id>` (state) and `poulailler/<id>/set`.
+
+| Setting | `<id>` | Effect |
+|---|---|---|
+| Door type | `door_type` | see below |
+| Max travel time (s) | `max_travel` | motor cut-off; set it slightly above the real travel time |
+| Limit switches | `limit_switches` | can only be disabled with an actuator and the current sensor |
+| INA219 current sensor | `current_sensor` | enables voltage, current and the two thresholds below |
+| Obstacle threshold (mA) | `obstacle_current` | 0 = off |
+| Low voltage threshold (mV) | `low_voltage` | `LOW_VOLTAGE` alert, 0 = off |
+| Alert LED / buzzer | `alert_led`, `alert_buzzer` | LED blinks, buzzer beeps every 30 s while an alert is present |
+
+Door types (`door_type` value):
+- **Motor and rack** (`Moteur et cremaillere`, default): obstacle detected in both directions.
+- **Motor and rope** (`Moteur et corde`): the door goes down by its own weight, an obstacle slackens the rope and the current does not rise. Closing is therefore only monitored by its duration, and the reopening time is extended by half to rewind the rope.
+- **Electric actuator** (`Verin electrique`): can run without external limit switches if it has internal ones and the INA219 is enabled; the end of travel is seen when the current drops. Without a working sensor, no movement is started.
+
+Obstacle threshold calibration: enable the sensor, run a few complete movements, read the peak current of the last movement, set the threshold about 50% above, then check with a cardboard box under the door. The INA219 measures up to 3.2 A.
+
 ## Planned Hardware Evolutions
 
-- **Obstruction detection by current sensing** (INA219 on the motor supply, or the current-sense output of a BTS7960 driver): a stalled motor while closing (a hen under the door!) would trigger a re-open and an alert, like a garage door.
 - **Modern motor driver** (DRV8871, TB6612FNG or BTS7960) to replace the L298N: much lower voltage drop (the L298N wastes ~2 V), less heat, current sensing available.
 - **PWM soft start/stop** (ESP32 `ledc`) to reduce mechanical stress on the door and the motor.
-- **Supply/battery voltage monitoring** (resistor divider to an ADC pin, published over MQTT): power failures are the first cause of a stuck door.
 - **Solar power** (panel + LiFePO4 battery + charge controller) for a fully autonomous coop.
 - **Coop environment sensors** (BME280: temperature/humidity) and an optional light sensor as a plausibility cross-check of the computed sunrise/sunset.
 
@@ -180,8 +204,8 @@ CluckControl Connect est un système domotique open source pour la gestion autom
   - pilotage moteur à écrivain unique : une seule tâche FreeRTOS commande le pont en H, toutes les autres sources (MQTT, web, asservissement) passent par une file de commandes — aucune course ne peut inverser le moteur en pleine course ;
   - temps mort imposé (`motorReverseDeadTime`, 400 ms) avant toute réalimentation du moteur, pour ne jamais cumuler courant d'appel et force contre-électromotrice lors d'une inversion ;
   - arrêt automatique du moteur à l'atteinte d'une fin de course ;
-  - durée maximale de mouvement (`maxDoorMovementDuration`, 22 s par défaut) avec alerte `MOVEMENT_TIMEOUT` et nouvelle tentative une minute plus tard ; après 3 échecs consécutifs, alerte `DOOR_JAMMED` : plus aucun essai le jour, au plus 3 essais supplémentaires espacés de 30 minutes la nuit ;
-  - fermeture bloquée : la porte rouvre avant l'essai suivant, pour libérer une poule coincée. La détection repose sur la durée maximale de mouvement, pas sur l'effort : le moteur pousse jusqu'à son terme ;
+  - durée maximale de mouvement (réglage *Duree max de course*, 22 s par défaut) avec alerte `MOVEMENT_TIMEOUT` et nouvelle tentative une minute plus tard ; après 3 échecs consécutifs, alerte `DOOR_JAMMED` : plus aucun essai le jour, au plus 3 essais supplémentaires espacés de 30 minutes la nuit ;
+  - fermeture bloquée : la porte rouvre avant l'essai suivant, pour libérer une poule coincée. Sans capteur de courant, le moteur pousse jusqu'au terme de la durée maximale ; avec, il s'arrête en moins d'une seconde (voir *Réglages matériels*) ;
   - une porte qui ne tient pas sa position n'est plus pilotée après 5 mouvements automatiques entre deux transitions (alerte `DOOR_DRIFTING`) ;
   - détection de l'état impossible « deux fins de course actives » (alerte `LIMIT_SWITCH_FAULT`, mouvements refusés tant que la panne persiste) ;
   - le bouton poussoir sert d'arrêt d'urgence pendant un mouvement, et est déclenché sur front afin qu'un bouton collé ou un fil en court-circuit ne puisse pas faire cycler le moteur ;
@@ -203,6 +227,8 @@ CluckControl Connect est un système domotique open source pour la gestion autom
 - 1 × Module RTC DS3231 (optionnel mais recommandé pour la précision horaire)
 - 1 × Accès WiFi 2,4 GHz
 - Câblage adapté (fils, borniers ; paire torsadée recommandée pour les fins de course)
+- (Optionnel) 1 × Module INA219 (courant du moteur et tension d'alimentation)
+- (Optionnel) 1 × LED avec sa résistance, 1 × buzzer actif
 - (Optionnel) 1 × Boîtier de protection
 
 ### Câblage (brochage par défaut)
@@ -216,17 +242,39 @@ CluckControl Connect est un système domotique open source pour la gestion autom
 | Fin de course haut | 32 | pull-up interne, contact vers GND |
 | Fin de course bas | 33 | pull-up interne, contact vers GND |
 | RTC DS3231 | 21 (SDA) / 22 (SCL) | bus I²C par défaut |
+| INA219 (optionnel) | 21 (SDA) / 22 (SCL) | adresse 0x40, VIN+/VIN− en série sur le + d'alimentation du driver moteur |
+| LED d'alerte (optionnelle) | 18 | vers GND par sa résistance |
+| Buzzer d'alerte (optionnel) | 19 | buzzer actif, par un transistor au-delà de 12 mA |
 
 > ⚠️ Les GPIO 6 à 11 sont réservés à la flash SPI interne et ne doivent jamais être utilisés. Le brochage est modifiable dans `src/config.cpp`.
 
 > 🔧 **Vivement recommandé : résistances de tirage bas 10 kΩ vers GND sur EN, IN1 et IN2, côté driver.** Lors d'un reset (watchdog, OTA, brownout), les broches de l'ESP32 repassent en entrée flottante pendant quelques centaines de millisecondes avant que le firmware ne mette le moteur à l'arrêt. Un pont en H avec des entrées flottantes a un comportement indéfini — trois résistances suppriment toute une classe de pannes que le logiciel ne peut pas couvrir.
 
+## Réglages matériels
+
+Modifiables depuis l'interface web ou Home Assistant, appliqués immédiatement et conservés après un redémarrage. Ceux qui touchent au moteur sont refusés pendant un mouvement. Topics MQTT : `poulailler/<id>` (état) et `poulailler/<id>/set`.
+
+| Réglage | `<id>` | Effet |
+|---|---|---|
+| Type de porte | `door_type` | voir ci-dessous |
+| Durée max de course (s) | `max_travel` | coupure du moteur ; à régler un peu au-dessus de la course réelle |
+| Fins de course | `limit_switches` | désactivables seulement avec un vérin et le capteur de courant |
+| Capteur de courant INA219 | `current_sensor` | active la tension, le courant et les deux seuils suivants |
+| Seuil obstacle (mA) | `obstacle_current` | 0 = inactif |
+| Seuil tension basse (mV) | `low_voltage` | alerte `LOW_VOLTAGE`, 0 = inactif |
+| Voyant / buzzer d'alerte | `alert_led`, `alert_buzzer` | le voyant clignote, le buzzer bipe toutes les 30 s tant qu'une alerte est présente |
+
+Types de porte (valeur de `door_type`) :
+- **Moteur et crémaillère** (`Moteur et cremaillere`, par défaut) : obstacle détecté dans les deux sens.
+- **Moteur et corde** (`Moteur et corde`) : la porte descend par son poids, un obstacle détend la corde et le courant ne monte pas. La fermeture n'est donc surveillée que par sa durée, et la réouverture dispose de moitié plus de temps pour rembobiner la corde.
+- **Vérin électrique** (`Verin electrique`) : peut se passer de fins de course externes s'il en a des internes et si l'INA219 est activé ; l'arrivée est vue à la chute du courant. Sans capteur en état de marche, aucun mouvement n'est lancé.
+
+Réglage du seuil d'obstacle : activer le capteur, faire quelques courses complètes, relever le courant max du dernier mouvement, régler le seuil environ 50 % au-dessus, puis vérifier avec un carton sous la porte. L'INA219 mesure jusqu'à 3,2 A.
+
 ## Évolutions matérielles envisagées
 
-- **Détection d'obstacle par mesure de courant** (INA219 sur l'alimentation moteur, ou la sortie de mesure d'un driver BTS7960) : un moteur qui cale à la fermeture (une poule sous la porte !) déclencherait une réouverture et une alerte, comme une porte de garage.
 - **Driver moteur moderne** (DRV8871, TB6612FNG ou BTS7960) en remplacement du L298N : chute de tension bien plus faible (le L298N perd ~2 V), moins d'échauffement, mesure de courant disponible.
 - **Démarrage/arrêt progressif en PWM** (`ledc` de l'ESP32) pour ménager la mécanique de la porte et le moteur.
-- **Supervision de la tension d'alimentation** (pont diviseur vers une broche ADC, publiée sur MQTT) : les pannes d'alimentation sont la première cause de porte bloquée.
 - **Alimentation solaire** (panneau + batterie LiFePO4 + régulateur de charge) pour un poulailler totalement autonome.
 - **Capteurs d'ambiance** (BME280 : température/humidité) et éventuellement un capteur de luminosité en recoupement de plausibilité du calcul lever/coucher.
 

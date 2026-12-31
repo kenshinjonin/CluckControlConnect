@@ -38,18 +38,18 @@ Config config = {
     .motorInput2PinNumber = 14,       // Broche IN2 du moteur
     .upperLimitSwitchPinNumber = 32,  // Fin de course haut (pull-up interne)
     .lowerLimitSwitchPinNumber = 33,  // Fin de course bas (pull-up interne)
+    .alertLedPinNumber = 18,          // LED avec sa résistance, vers GND
+    .alertBuzzerPinNumber = 19,       // Buzzer actif, par un transistor s'il dépasse 12 mA
 
     // === Paramètres de temporisation ===
     .buttonDebounceDelay = 500,       // Anti-rebond bouton (ms)
-    .maxDoorMovementDuration = 22000, // Durée max mouvement porte (ms)
     .motorReverseDeadTime = 400,      // Roue libre imposée avant réalimentation (ms)
     .automationRetryDelay = 60000,    // Attente avant nouvelle tentative après échec (ms)
     .maxMovementFailures = 3,         // Échecs consécutifs avant blocage (alerte DOOR_JAMMED)
     .nightRetryDelay = 1800000,       // 30 min : une porte ouverte la nuit expose les poules
     .maxAutoMoves = 5,                // Au-delà, la porte ne tient pas sa position
 
-    // === Décalages lever/coucher (minutes, ajustables ensuite depuis Home Assistant) ===
-    .defaultSunriseOffsetMinutes = 0,  // Ouverture à l'heure du lever
-    .defaultSunsetOffsetMinutes = 20,  // Fermeture 20 min après le coucher : les poules
-                                       // rentrent à la tombée du jour, pas au coucher astronomique
+    // === Mesure de courant (INA219) ===
+    .motorInrushDelay = 500,
+    .motorIdleCurrent = 100,          // Au-dessus de la consommation propre d'un L298N (70 mA)
 };

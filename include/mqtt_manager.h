@@ -31,6 +31,7 @@ private:
     static void reconnect();
     static void publishHADiscovery();
     static void publishSettings();
+    static void publishSchedule();
     static void publishDoorStates();
 
     static volatile bool connected;

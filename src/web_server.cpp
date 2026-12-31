@@ -28,6 +28,8 @@
 #include "mqtt_manager.h"
 #include "door_controller.h"
 #include "time_manager.h"
+#include "settings.h"
+#include "power_monitor.h"
 #include "config.h"
 #include "login_guard.h"
 
@@ -89,6 +91,8 @@ section{margin:16px}
 button{padding:10px 20px;margin:5px;font-size:16px;cursor:pointer}
 div.status{margin:8px 0;padding:10px;background:#fff;border-radius:5px;box-shadow:0 2px 4px #ccc}
 footer{margin:20px;text-align:center;color:#888;font-size:.85em}
+label{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h2{font-size:1.1em}
 .offline{color:#c00;font-weight:bold}
 </style></head><body>
 <h1>Poulailler - Controle de la Porte</h1>
@@ -97,8 +101,8 @@ footer{margin:20px;text-align:center;color:#888;font-size:.85em}
 <div class='status'><b>Position :</b> <span id='doorPosition'>?</span></div>
 <div class='status'><b>Fin de course haut :</b> <span id='limitUpper'>?</span> | <b>Fin de course bas :</b> <span id='limitLower'>?</span></div>
 <div class='status'><b>Bouton poussoir :</b> <span id='buttonState'>?</span></div>
-<div class='status'><b>Ouverture :</b> <span id='sunrise'>?</span> (<span id='sunriseOffset'>?</span> min) | <b>Fermeture :</b> <span id='sunset'>?</span> (<span id='sunsetOffset'>?</span> min)</div>
-<div class='status'><b>Mode :</b> <span id='mode'>?</span> <button onclick="cmd(document.getElementById('mode').textContent=='automatique'?'MANUAL':'AUTO')">Changer</button></div>
+<div class='status'><b>Ouverture :</b> <span id='sunrise'>?</span> | <b>Fermeture :</b> <span id='sunset'>?</span></div>
+<div class='status'><b>Tension :</b> <span id='voltage'>?</span> | <b>Courant :</b> <span id='current'>?</span> | <b>Max du dernier mouvement :</b> <span id='peakCurrent'>?</span></div>
 <div class='status'><b>MQTT :</b> <span id='mqtt'>?</span> | <b>RSSI WiFi :</b> <span id='wifiRssi'>?</span> dBm</div>
 <div class='status'><b>Uptime :</b> <span id='uptime'>?</span> s</div>
 <div class='status'><b>Dernier evenement :</b> <span id='lastEvent'>?</span></div>
@@ -109,17 +113,49 @@ footer{margin:20px;text-align:center;color:#888;font-size:.85em}
 <button onclick="cmd('STOP')">Stop</button>
 <div id='cmdError' class='offline' role='alert'></div>
 </div>
+<h2>Reglages</h2>
+<div id='settings'></div>
 <p><a href='/update'>Mise a jour OTA</a></p>
 </section>
 <footer>CluckControl Connect &copy; 2025 - firmware <span id='firmware'>?</span></footer>
 <script>
-function cmd(a){
-  fetch('/cmd',{method:'POST',
-    headers:{'X-Coop-Request':'1','Content-Type':'application/x-www-form-urlencoded'},
-    body:'action='+a})
+function post(url,body){
+  return fetch(url,{method:'POST',
+    headers:{'X-Coop-Request':'1','Content-Type':'application/x-www-form-urlencoded'},body:body})
   .then(r=>r.ok?'':r.text().then(t=>'Commande refusee : '+t))
   .catch(()=>'Commande non transmise : controleur injoignable')
-  .then(m=>{set('cmdError',m);refresh();});
+  .then(m=>set('cmdError',m));
+}
+function cmd(a){post('/cmd','action='+a).then(refresh);}
+function field(s){
+  let e;
+  if(s.kind=='select'){
+    e=document.createElement('select');
+    s.options.split(',').forEach(o=>e.add(new Option(o)));
+    e.value=s.value;
+  }else{
+    e=document.createElement('input');
+    if(s.kind=='switch'){e.type='checkbox';e.checked=s.value=='ON';}
+    else{
+      e.type=s.kind;
+      if(s.kind=='number'){e.min=s.min;e.max=s.max;e.step=s.step;}
+      e.value=s.value;
+    }
+  }
+  e.onchange=()=>post('/setting','id='+s.id+'&value='+encodeURIComponent(
+    s.kind=='switch'?(e.checked?'ON':'OFF'):e.value)).then(loadSettings);
+  return e;
+}
+function loadSettings(){
+  return fetch('/api/settings').then(r=>r.json()).then(list=>{
+    document.getElementById('settings').replaceChildren(...list.map(s=>{
+      const d=document.createElement('div'),l=document.createElement('label');
+      d.className='status';
+      l.append(s.name+(s.unit?' ('+s.unit+')':''),field(s));
+      d.append(l);
+      return d;
+    }));
+  }).catch(()=>{});
 }
 function set(id,v){document.getElementById(id).textContent=v;}
 function refresh(){
@@ -133,7 +169,7 @@ function refresh(){
     document.getElementById('doorState').classList.add('offline');
   });
 }
-setInterval(refresh,2000); refresh();
+setInterval(refresh,2000); refresh(); loadSettings();
 </script>
 </body></html>
 )rawliteral";
@@ -219,13 +255,20 @@ void WebServerManager::setupRoutes() {
         TimeManager::formatTime(TimeManager::getSunriseMinutes(), sunrise, sizeof(sunrise));
         TimeManager::formatTime(TimeManager::getSunsetMinutes(), sunset, sizeof(sunset));
 
+        char voltage[12] = "-", current[12] = "-", peak[12] = "-";
+        if (PowerMonitor::isAvailable()) {
+            snprintf(voltage, sizeof(voltage), "%.1f V", PowerMonitor::getVoltage() / 1000.0);
+            snprintf(current, sizeof(current), "%d mA", PowerMonitor::getCurrent());
+            snprintf(peak, sizeof(peak), "%d mA", DoorController::getPeakCurrent());
+        }
+
         char json[512];
         snprintf(json, sizeof(json),
                  "{\"doorState\":\"%s\",\"doorPosition\":\"%s\",\"limitUpper\":\"%s\","
                  "\"limitLower\":\"%s\",\"buttonState\":\"%s\",\"wifiRssi\":\"%d\","
                  "\"uptime\":\"%llu\",\"lastEvent\":\"%s\",\"alert\":\"%s\","
                  "\"firmware\":\"%s\",\"mqtt\":\"%s\",\"sunrise\":\"%s\",\"sunset\":\"%s\","
-                 "\"sunriseOffset\":\"%+d\",\"sunsetOffset\":\"%+d\",\"mode\":\"%s\"}",
+                 "\"voltage\":\"%s\",\"current\":\"%s\",\"peakCurrent\":\"%s\"}",
                  DoorController::getIsDoorMoving() ? "MOVING" : "STOPPED",
                  DoorController::getDoorPosition(),
                  upper == LOW ? "ON" : "OFF",
@@ -238,9 +281,7 @@ void WebServerManager::setupRoutes() {
                  FIRMWARE_VERSION,
                  MQTTManager::isConnected() ? "connecte" : "deconnecte",
                  sunrise, sunset,
-                 TimeManager::getSunriseOffset(),
-                 TimeManager::getSunsetOffset(),
-                 DoorController::isAutoMode() ? "automatique" : "manuel");
+                 voltage, current, peak);
 
         server.send(200, "application/json", json);
     });
@@ -252,11 +293,6 @@ void WebServerManager::setupRoutes() {
             return;
         }
         String action = server.arg("action");
-        if (action == "AUTO" || action == "MANUAL") {
-            DoorController::setAutoMode(action == "AUTO");
-            server.send(204);
-            return;
-        }
         DoorCommand cmd;
         if (action == "OPEN") cmd = DoorCommand::Open;
         else if (action == "CLOSE") cmd = DoorCommand::Close;
@@ -267,6 +303,37 @@ void WebServerManager::setupRoutes() {
         }
         if (DoorController::requestCommand(cmd)) server.send(204);
         else server.send(503, "text/plain", "controleur occupe, reessayez");
+    });
+
+    // Envoi réglage par réglage : la liste entière ne tient pas dans un petit tampon
+    server.on("/api/settings", HTTP_GET, []() {
+        if (!isAuthenticated(server)) return;
+        static const char *KINDS[] = {"switch", "number", "time", "select"}; // Ordre de SettingKind
+        server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+        server.send(200, "application/json", "");
+        for (int i = 0; i < Settings::COUNT; i++) {
+            const SettingInfo &s = Settings::info(i);
+            char value[32], json[320];
+            Settings::format(i, value, sizeof(value));
+            snprintf(json, sizeof(json),
+                     "%c{\"id\":\"%s\",\"name\":\"%s\",\"kind\":\"%s\",\"value\":\"%s\",\"min\":%d,\"max\":%d,"
+                     "\"step\":%d,\"unit\":\"%s\",\"options\":\"%s\"}",
+                     i == 0 ? '[' : ',', s.id, s.name, KINDS[(int)s.kind], value, s.min, s.max, s.step, s.unit, s.options);
+            server.sendContent(json);
+        }
+        server.sendContent("]");
+        server.sendContent("");
+    });
+
+    server.on("/setting", HTTP_POST, []() {
+        if (!isAuthenticated(server)) return;
+        if (!isTrustedRequest(server)) {
+            server.send(403, "text/plain", "ouvrez cette page par l'adresse IP du boitier");
+            return;
+        }
+        const char *error = Settings::apply(server.arg("id").c_str(), server.arg("value").c_str());
+        if (error == nullptr) server.send(204);
+        else server.send(400, "text/plain", error);
     });
 
     server.on("/update", HTTP_GET, []() {

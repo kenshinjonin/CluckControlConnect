@@ -10,7 +10,6 @@
  *   - RTC DS3231 en UTC : remet l'horloge à l'heure au démarrage, réécrite
  *     après chaque synchronisation NTP
  *   - Calcul automatique du lever/coucher du soleil (Dusk2Dawn)
- *   - Décalages utilisateur persistés en mémoire non volatile (NVS)
  *
  * Sans NTP ni RTC valide, les accesseurs renvoient -1 plutôt qu'une valeur
  * arbitraire : l'automatisme se fige au lieu d'agir sur une heure fantaisiste.
@@ -18,11 +17,11 @@
 
 #include "config.h"
 #include "time_manager.h"
+#include "settings.h"
 #include "daytime.h"
 #include "task_utils.h"
 #include <RTClib.h>
 #include <Dusk2Dawn.h>
-#include <Preferences.h>
 #include <esp_sntp.h>
 #include <sys/time.h>
 
@@ -31,33 +30,16 @@
 static RTC_DS3231 rtc;
 // Fuseau 0 : horaires en minutes UTC, convertis ensuite par la règle TZ
 static Dusk2Dawn d2d(config.latitude, config.longitude, 0);
-static Preferences preferences;
 
 // Positionné par SNTP à chaque synchronisation, consommé par updateTimeTask
 static volatile bool ntpSynced = false;
-
-// Clés NVS (limitées à 15 caractères)
-static const char *NVS_NAMESPACE = "coop";
-static const char *NVS_KEY_SUNRISE_OFFSET = "sunriseOff";
-static const char *NVS_KEY_SUNSET_OFFSET = "sunsetOff";
-static const char *NVS_KEY_MIN_OPENING = "minOpen";
 
 // 2100-01-01 UTC : au-delà, une date est tenue pour corrompue
 static const time_t MAX_VALID_EPOCH = 4102444800;
 
 volatile int TimeManager::rawSunriseMinutes = -1;
 volatile int TimeManager::rawSunsetMinutes = -1;
-volatile int TimeManager::sunriseOffsetMinutes = 0;
-volatile int TimeManager::sunsetOffsetMinutes = 0;
-volatile int TimeManager::minOpeningMinutes = 0;
 volatile bool TimeManager::rtcAvailable = false;
-
-// --- Bornage d'un décalage utilisateur ---
-static int clampOffset(int minutes) {
-    if (minutes < TIME_OFFSET_MIN) return TIME_OFFSET_MIN;
-    if (minutes > TIME_OFFSET_MAX) return TIME_OFFSET_MAX;
-    return minutes;
-}
 
 static bool isValidEpoch(time_t t) {
     return t >= MIN_VALID_EPOCH && t < MAX_VALID_EPOCH;
@@ -69,14 +51,8 @@ static void onNtpSync(struct timeval *tv) {
     ntpSynced = true;
 }
 
-// --- Initialisation du module temps (NVS, RTC, SNTP, calcul lever/coucher) ---
+// --- Initialisation du module temps (RTC, SNTP, calcul lever/coucher) ---
 void TimeManager::init() {
-    preferences.begin(NVS_NAMESPACE, false);
-    sunriseOffsetMinutes = clampOffset(preferences.getInt(NVS_KEY_SUNRISE_OFFSET, config.defaultSunriseOffsetMinutes));
-    sunsetOffsetMinutes = clampOffset(preferences.getInt(NVS_KEY_SUNSET_OFFSET, config.defaultSunsetOffsetMinutes));
-    minOpeningMinutes = constrain(preferences.getInt(NVS_KEY_MIN_OPENING, 0), 0, MIN_OPENING_MAX);
-    Serial.printf("Decalages lever/coucher : %+d / %+d min\n", (int)sunriseOffsetMinutes, (int)sunsetOffsetMinutes);
-
     rtcAvailable = rtc.begin();
     if (!rtcAvailable) {
         Serial.println("RTC DS3231 introuvable : heure disponible uniquement via NTP");
@@ -128,53 +104,15 @@ void TimeManager::calculateSunriseSunset() {
 // --- Horaires effectifs, décalages utilisateur appliqués ---
 int TimeManager::getSunriseMinutes() {
     if (rawSunriseMinutes < 0) return -1;
-    int opening = ((rawSunriseMinutes + sunriseOffsetMinutes) % 1440 + 1440) % 1440;
+    int opening = ((rawSunriseMinutes + Settings::get(Setting::SunriseOffset)) % 1440 + 1440) % 1440;
     // Heure minimale ignorée si elle ne laisse plus de journée avant la fermeture
-    if (minOpeningMinutes > opening && minOpeningMinutes < getSunsetMinutes()) return minOpeningMinutes;
-    return opening;
+    int earliest = Settings::get(Setting::MinOpening);
+    return earliest > opening && earliest < getSunsetMinutes() ? earliest : opening;
 }
 
 int TimeManager::getSunsetMinutes() {
     if (rawSunsetMinutes < 0) return -1;
-    return ((rawSunsetMinutes + sunsetOffsetMinutes) % 1440 + 1440) % 1440;
-}
-
-int TimeManager::getSunriseOffset() {
-    return sunriseOffsetMinutes;
-}
-
-int TimeManager::getSunsetOffset() {
-    return sunsetOffsetMinutes;
-}
-
-int TimeManager::getMinOpening() {
-    return minOpeningMinutes;
-}
-
-// Les écritures NVS ne sont faites qu'en cas de changement réel : une
-// automatisation Home Assistant qui réémettrait la même valeur en boucle
-// userait inutilement la flash.
-void TimeManager::setSunriseOffset(int minutes) {
-    int value = clampOffset(minutes);
-    if (value == sunriseOffsetMinutes) return;
-    sunriseOffsetMinutes = value;
-    preferences.putInt(NVS_KEY_SUNRISE_OFFSET, value);
-    Serial.printf("Nouveau decalage d'ouverture : %+d min\n", value);
-}
-
-void TimeManager::setSunsetOffset(int minutes) {
-    int value = clampOffset(minutes);
-    if (value == sunsetOffsetMinutes) return;
-    sunsetOffsetMinutes = value;
-    preferences.putInt(NVS_KEY_SUNSET_OFFSET, value);
-    Serial.printf("Nouveau decalage de fermeture : %+d min\n", value);
-}
-
-void TimeManager::setMinOpening(int minutes) {
-    int value = constrain(minutes, 0, MIN_OPENING_MAX);
-    if (value == minOpeningMinutes) return;
-    minOpeningMinutes = value;
-    preferences.putInt(NVS_KEY_MIN_OPENING, value);
+    return ((rawSunsetMinutes + Settings::get(Setting::SunsetOffset)) % 1440 + 1440) % 1440;
 }
 
 // --- Heure locale actuelle en minutes depuis minuit ---

@@ -32,17 +32,13 @@ public:
     // Dépose une commande manuelle dans la file. Retourne false si la file est pleine.
     static bool requestCommand(DoorCommand cmd);
 
-    // Mode automatique, conservé en NVS. Désactivé, seules les commandes
-    // manuelles pilotent la porte ; les sécurités du moteur restent actives.
-    static bool isAutoMode();
-    static void setAutoMode(bool enabled);
-
     static void doorControlTask(void *parameter);
 
     static bool getIsDoorMoving();
     static const char *getLastEvent();
     static const char *getLastAlert();
     static const char *getDoorPosition();
+    static int getPeakCurrent(); // Courant max du dernier mouvement (mA), pour régler le seuil d'obstacle
 
 private:
     // Pilotage moteur : strictement réservé à doorControlTask
@@ -50,6 +46,14 @@ private:
     static void close();
     static void stop();
     static void applyDeadTime();
+    static void startMotor(bool up);
+    static void movementFailed(bool obstacle);
+    static void updateIndicators();
+
+    // Position lue sur les fins de course, ou mémorisée pour un vérin sans fin de course externe
+    static bool hasLimitSwitches();
+    static bool isAt(bool top);
+    static void savePosition(int position);
 
     static void handleButtonPress();
     static void handleManualCommand(DoorCommand cmd);
@@ -65,7 +69,9 @@ private:
     static volatile bool previousDoorDirectionUp;
     static volatile bool limitSwitchFault;
     static volatile bool timeUnknown;
-    static volatile bool autoMode;
+    static volatile bool lastFailureObstacle;
+    static volatile int peakCurrent;
+    static volatile int savedPosition;
     static volatile uint8_t movementFailureCount;
     static volatile uint8_t autoMoveCount;
 
@@ -73,6 +79,9 @@ private:
     static bool manualOverride;
     static unsigned long manualOverrideSince;
     static bool automaticMove;
+    static bool motorRan;         // Le moteur a consommé du courant pendant ce mouvement
+    static int idleReadCount;
+    static int overloadReadCount;
     static bool releasing; // Réouverture après une fermeture bloquée
     static unsigned long lastButtonPressTimestamp;
     static unsigned long doorMovementStartTimestamp;

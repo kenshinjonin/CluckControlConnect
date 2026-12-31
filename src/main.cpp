@@ -14,6 +14,8 @@
 #include "config.h"
 #include "wifi_manager.h"
 #include "time_manager.h"
+#include "settings.h"
+#include "power_monitor.h"
 #include "door_controller.h"
 #include "web_server.h"
 #include "mqtt_manager.h"
@@ -34,8 +36,9 @@ void setup() {
     // les entrées du pont en H flotteraient (GPIO14/IN2 est tiré au niveau haut
     // au reset). Ses publications MQTT sont ignorées tant que MQTT n'existe pas.
     DoorController::init();           // Contrôleur de porte (met le moteur à l'arrêt)
+    Settings::init();                 // Réglages conservés en NVS
     WiFiManager::connect();           // Connexion au réseau WiFi
-    TimeManager::init();              // Gestion du temps (NVS, RTC/NTP, éphémérides)
+    TimeManager::init();              // Gestion du temps (RTC/NTP, éphémérides)
     MQTTManager::init();              // Client MQTT
     WebServerManager::init();         // Démarrage du serveur web
 
@@ -45,6 +48,7 @@ void setup() {
     xTaskCreatePinnedToCore(TimeManager::updateTimeTask, "updateTimeTask", 4096, NULL, 1, NULL, 0);
     xTaskCreatePinnedToCore(MQTTManager::mqttTask, "mqttTask", 4096, NULL, 1, NULL, 0);
     xTaskCreatePinnedToCore(WebServerManager::webServerTask, "webServerTask", 8192, NULL, 1, NULL, 0);
+    xTaskCreatePinnedToCore(PowerMonitor::sensorTask, "sensorTask", 4096, NULL, 1, NULL, 0);
     // Coeur 1 : contrôle temps réel de la porte (insensible aux à-coups de la pile réseau)
     // Priorité supérieure : la boucle de sécurité doit primer sur tout le reste
     xTaskCreatePinnedToCore(DoorController::doorControlTask, "doorControlTask", 4096, NULL, 2, NULL, 1);

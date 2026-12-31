@@ -32,6 +32,7 @@ inline FakeSerial Serial;
 
 struct FakeEsp {
     uint64_t getEfuseMac() { return 0x112233445566ULL; }
+    void restart() {}
 };
 inline FakeEsp ESP;
 
@@ -39,6 +40,8 @@ class String : public std::string {
 public:
     String(const char *s = "") : std::string(s) {}
     String(const std::string &s) : std::string(s) {}
+    int indexOf(char c) const { size_t i = find(c); return i == npos ? -1 : (int)i; }
+    String substring(int from, int to) const { return String(substr(from, to - from)); }
 };
 inline String operator+(const String &a, const char *b) { return String(std::string(a) + b); }
 inline String operator+(const String &a, const String &b) { return String(std::string(a) + std::string(b)); }
