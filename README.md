@@ -9,19 +9,19 @@
 
 ## Overview
 
-CluckControl Connect is an open source home automation system for automated chicken coop management: automatic door opening/closing based on sunrise/sunset, manual control, multiple safety layers, remote supervision, Home Assistant integration, OTA updates...
+CluckControl Connect is an open source home automation system for automated chicken coop management: automatic door opening/closing based on sunrise/sunset, manual control, multiple safety layers, obstacle detection, remote supervision, Home Assistant integration, OTA updates... It drives rack, rope and linear actuator doors; the hardware is selected from the web interface or Home Assistant, without recompiling.
 
 ## Main Features
 
 - **State-based sun scheduling**: the door is continuously kept in the expected state (open by day, closed by night). A missed event (reboot, network outage) is automatically caught up — the door will not stay open all night because of a missed minute.
-- **Adjustable sunrise/sunset offsets**: opening and closing times can be shifted from −120 to +120 minutes directly from Home Assistant (*Coop Opening offset* / *Coop Closing offset*). Hens go in at dusk rather than at astronomical sunset, so closing defaults to **+20 min**. Values are stored in NVS and survive reboots.
-- **Earliest opening time**: the door never opens before the time set in Home Assistant (*Pas d'ouverture avant*, `00:00` to `11:59`, `00:00` = disabled).
+- **Adjustable sunrise/sunset offsets**: opening and closing times can be shifted from −120 to +120 minutes from the web interface or Home Assistant (*Decalage ouverture* / *Decalage fermeture*). Hens go in at dusk rather than at astronomical sunset, so closing defaults to **+20 min**. Values are stored in NVS and survive reboots.
+- **Earliest opening time**: the door never opens before the time set in the web interface or Home Assistant (*Pas d'ouverture avant*, `00:00` to `11:59`, `00:00` = disabled).
 - **Automatic/manual mode**: in manual mode (confinement, absence, maintenance) only manual commands drive the door. The mode survives reboots; switch it from the web interface or Home Assistant.
 - **Manual override**: a manual command (push button, web interface, MQTT/Home Assistant) that contradicts the automation suspends it until the next day/night transition. At night the override expires after 30 minutes (`nightRetryDelay`), so a forgotten OPEN or STOP does not leave the coop open until morning.
 - **Safety layers**:
-  - single-writer motor control: only one FreeRTOS task drives the H-bridge, every other source (MQTT, web, scheduler) goes through a command queue — no race can reverse the motor while it runs;
+  - single-writer motor control: only one FreeRTOS task drives the H-bridge, MQTT and web commands go through a command queue — no race can reverse the motor while it runs;
   - enforced dead time (`motorReverseDeadTime`, 400 ms) before re-energising the motor, so a direction reversal never stacks inrush current on top of back-EMF;
-  - motor automatically stopped when a limit switch is reached;
+  - motor automatically stopped when a limit switch is reached, or when it strains if a current sensor is installed;
   - maximum movement duration (*Duree max de course* setting, 22 s by default) with a `MOVEMENT_TIMEOUT` alert and a retry one minute later; after 3 consecutive failures a `DOOR_JAMMED` alert is raised: no further attempt by day, at most 3 more attempts 30 minutes apart at night;
   - when closing is blocked, the door reopens before the next attempt, to free a trapped hen. Without a current sensor, the motor pushes until the maximum duration expires; with one, it stops within a second (see *Hardware settings*);
   - a door that does not hold its position stops being driven after 5 automatic moves between two transitions (`DOOR_DRIFTING` alert);
@@ -30,16 +30,16 @@ CluckControl Connect is an open source home automation system for automated chic
   - the automation freezes rather than acting on a bogus time if the RTC is missing or returns an implausible date, with a `TIME_UNKNOWN` alert after 5 minutes;
   - the motor task makes no network call: a stalled connection cannot delay the motor stop;
   - task watchdog (`esp_task_wdt`, 30 s): automatic reboot if a critical task freezes.
-- **Full MQTT integration**: states, commands, Last Will Testament (`poulailler/status` online/offline), Home Assistant Discovery for all entities (door cover with real position, limit switches, button, RSSI, uptime, firmware version, effective opening/closing times, offsets, last event, alerts).
-- **Secured web interface**: HTTP Basic authentication, per-IP failed-attempt limiting (an attacker only locks out their own address), anti-CSRF protection on door commands and OTA updates.
+- **Full MQTT integration**: states, commands, Last Will Testament (`poulailler/status` online/offline), Home Assistant Discovery for all entities (door cover with real position, limit switches, button, RSSI, uptime, firmware version, effective opening/closing times, all settings, supply voltage and peak motor current, last event, alerts).
+- **Secured web interface**: HTTP Basic authentication, per-IP failed-attempt limiting (an attacker only locks out their own address), anti-CSRF protection on door commands, settings and OTA updates.
 - **Resilience**: the local automation keeps working even if WiFi or the MQTT broker is unreachable (non-blocking reconnections, full state republish once the broker is back).
 
 ## Required Hardware
 
 - 1 × ESP32 (AZ-Delivery DevKit v4 or equivalent ESP32-WROOM-32)
-- 1 × 12 V DC motor
+- 1 × 12 V DC motor (rack or rope) or 12 V linear actuator
 - 1 × L298N H-Bridge module
-- 2 × Limit switches (top and bottom, lever type)
+- 2 × Limit switches (top and bottom, lever type); optional with an actuator that has internal ones, provided an INA219 is installed
 - 1 × Push button (manual control)
 - 1 × Suitable power supply for the ESP32 and the motor
 - 1 × DS3231 RTC module (optional but recommended for time accuracy)
@@ -89,6 +89,21 @@ Door types (`door_type` value):
 
 Obstacle threshold calibration: enable the sensor, run a few complete movements, read the peak current of the last movement, set the threshold about 50% above, then check with a cardboard box under the door. The INA219 measures up to 3.2 A.
 
+## Alerts
+
+Shown in the web interface and published on `poulailler/alert` (`-` when there is none). An alert disappears when its cause does.
+
+| Alert | Meaning |
+|---|---|
+| `LIMIT_SWITCH_FAULT` | both limit switches active: short circuit or broken switch, movements refused |
+| `DOOR_JAMMED` | 3 consecutive failed movements |
+| `OBSTACLE_DETECTED` | motor current above the obstacle threshold, new attempt pending |
+| `MOVEMENT_TIMEOUT` | end of travel not reached in time, new attempt pending |
+| `DOOR_DRIFTING` | the door does not hold its position, automation stopped until the next transition |
+| `CURRENT_SENSOR_FAULT` | INA219 enabled but not responding |
+| `LOW_VOLTAGE` | supply below the threshold for 10 s |
+| `TIME_UNKNOWN` | neither NTP nor RTC, automation frozen |
+
 ## Planned Hardware Evolutions
 
 - **Modern motor driver** (DRV8871, TB6612FNG or BTS7960) to replace the L298N: much lower voltage drop (the L298N wastes ~2 V), less heat, current sensing available.
@@ -109,10 +124,11 @@ Obstacle threshold calibration: enable the sensor, run a few complete movements,
 2. Copy `include/secrets_example.h` to `include/secrets.h` and fill in your WiFi, MQTT and web credentials, and your GPS coordinates (never commit `secrets.h`!). Outside France, set your POSIX timezone rule in `src/config.cpp` (`timezone`): it also handles daylight saving time.
 3. Build and upload the firmware to the ESP32 using PlatformIO
 4. Access the web interface via the ESP32's IP address
+5. Set the door type, the max travel time and the installed hardware (see *Hardware settings*), then test opening, closing and a cardboard box under the door
 
 ## Usage
 
-- Control and supervision via the secured web interface (live status, OPEN/CLOSE/STOP commands, link to OTA update page)
+- Control and supervision via the secured web interface (live status, OPEN/CLOSE/STOP commands, settings, link to OTA update page); commands are only accepted when the page is opened by IP address
 - Automatic integration into Home Assistant via MQTT Discovery
 - MQTT commands on `poulailler/door/cmd`: `OPEN`, `CLOSE`, `STOP`
 - Sunrise/sunset offsets in minutes on `poulailler/sunrise_offset/set` and `poulailler/sunset_offset/set` (also exposed as *number* entities in Home Assistant)
@@ -127,7 +143,7 @@ Obstacle threshold calibration: enable the sensor, run a few complete movements,
 Thanks to the Last Will Testament and the discovery based on the real door position, Home Assistant can reliably tell "closed" from "controller offline". Recommended safety automation:
 
 1. Make sure the **MQTT integration** is configured in Home Assistant and points to the same broker as the ESP32.
-2. After the first connection, the device **"Poulailler ESP32"** appears under *Settings → Devices & Services → MQTT*. Note the entity id of the door cover (typically `cover.porte_poulailler` — check it in *Developer Tools → States*).
+2. After the first connection, the device **"Poulailler ESP32"** appears under *Settings → Devices & Services → MQTT*. Note the entity id of the door cover (`cover.porte_poulailler` or `cover.poulailler_esp32_porte_poulailler` depending on the Home Assistant version — check it in *Developer Tools → States*).
 3. Create a new automation (*Settings → Automations → Create → Edit in YAML*) and paste:
 
 ```yaml
@@ -151,7 +167,7 @@ action:
 mode: single
 ```
 
-Note: the `not closed` condition also matches the `unknown` state (door stopped half-way) and the `unavailable` state — you are alerted too if the ESP32 is down at that time. To be warned earlier about outages, add:
+Note: the `not closed` condition also matches the `unknown` state (door stopped half-way) and the `unavailable` state — you are alerted too if the ESP32 is down at that time. If the closing offset exceeds 40 minutes, increase the 45-minute delay accordingly. To be warned earlier about outages, add:
 
 ```yaml
 alias: "Coop – controller offline"
@@ -165,6 +181,23 @@ action:
     data:
       message: "The coop controller has been offline for 10 minutes."
 mode: single
+```
+
+To receive the controller's alerts (jammed door, obstacle, low voltage...), adapting the entity id:
+
+```yaml
+alias: "Coop – controller alert"
+trigger:
+  - platform: state
+    entity_id: sensor.poulailler_alerte
+condition:
+  - condition: template
+    value_template: "{{ trigger.to_state.state not in ['-', 'unknown', 'unavailable'] }}"
+action:
+  - service: notify.mobile_app_my_phone
+    data:
+      message: "Coop alert: {{ trigger.to_state.state }}"
+mode: queued
 ```
 
 ## License
@@ -191,19 +224,19 @@ Kenshinjonin – 2025
 
 ## Présentation
 
-CluckControl Connect est un système domotique open source pour la gestion automatisée d'un poulailler : ouverture/fermeture de porte selon le lever/coucher du soleil, contrôle manuel, sécurités multiples, supervision à distance, intégration Home Assistant, mises à jour OTA...
+CluckControl Connect est un système domotique open source pour la gestion automatisée d'un poulailler : ouverture/fermeture de porte selon le lever/coucher du soleil, contrôle manuel, sécurités multiples, détection d'obstacle, supervision à distance, intégration Home Assistant, mises à jour OTA... Il pilote les portes à crémaillère, à corde et à vérin ; le matériel se choisit depuis l'interface web ou Home Assistant, sans recompiler.
 
 ## Fonctionnalités principales
 
 - **Asservissement jour/nuit basé sur l'état** : la porte est maintenue en continu dans l'état attendu (ouverte le jour, fermée la nuit). Un événement manqué (reboot, coupure réseau) est rattrapé automatiquement — la porte ne restera pas ouverte toute la nuit pour une minute ratée.
-- **Temporisations réglables autour du lever/coucher** : les horaires d'ouverture et de fermeture sont décalables de −120 à +120 minutes directement depuis Home Assistant (*Poulailler Décalage ouverture* / *Poulailler Décalage fermeture*). Les poules rentrent à la tombée du jour et non au coucher astronomique : la fermeture est donc décalée de **+20 min** par défaut. Les valeurs sont conservées en NVS et survivent aux redémarrages.
-- **Heure minimale d'ouverture** : la porte n'ouvre jamais avant l'heure réglée dans Home Assistant (*Pas d'ouverture avant*, de `00:00` à `11:59`, `00:00` = désactivé).
+- **Temporisations réglables autour du lever/coucher** : les horaires d'ouverture et de fermeture sont décalables de −120 à +120 minutes depuis l'interface web ou Home Assistant (*Decalage ouverture* / *Decalage fermeture*). Les poules rentrent à la tombée du jour et non au coucher astronomique : la fermeture est donc décalée de **+20 min** par défaut. Les valeurs sont conservées en NVS et survivent aux redémarrages.
+- **Heure minimale d'ouverture** : la porte n'ouvre jamais avant l'heure réglée dans l'interface web ou Home Assistant (*Pas d'ouverture avant*, de `00:00` à `11:59`, `00:00` = désactivé).
 - **Mode automatique/manuel** : en mode manuel (confinement, absence, entretien), seules les commandes manuelles pilotent la porte. Le mode survit aux redémarrages et se change depuis l'interface web ou Home Assistant.
 - **Priorité manuelle** : une commande manuelle (bouton poussoir, interface web, MQTT/Home Assistant) qui contredit l'automatisme le suspend jusqu'à la prochaine transition jour/nuit. La nuit, cette priorité expire au bout de 30 minutes (`nightRetryDelay`) : un « ouvrir » ou un « stop » oublié ne laisse pas le poulailler ouvert jusqu'au matin.
 - **Sécurités** :
-  - pilotage moteur à écrivain unique : une seule tâche FreeRTOS commande le pont en H, toutes les autres sources (MQTT, web, asservissement) passent par une file de commandes — aucune course ne peut inverser le moteur en pleine course ;
+  - pilotage moteur à écrivain unique : une seule tâche FreeRTOS commande le pont en H, les commandes MQTT et web passent par une file — aucune course ne peut inverser le moteur en pleine course ;
   - temps mort imposé (`motorReverseDeadTime`, 400 ms) avant toute réalimentation du moteur, pour ne jamais cumuler courant d'appel et force contre-électromotrice lors d'une inversion ;
-  - arrêt automatique du moteur à l'atteinte d'une fin de course ;
+  - arrêt automatique du moteur à l'atteinte d'une fin de course, ou quand il force si un capteur de courant est installé ;
   - durée maximale de mouvement (réglage *Duree max de course*, 22 s par défaut) avec alerte `MOVEMENT_TIMEOUT` et nouvelle tentative une minute plus tard ; après 3 échecs consécutifs, alerte `DOOR_JAMMED` : plus aucun essai le jour, au plus 3 essais supplémentaires espacés de 30 minutes la nuit ;
   - fermeture bloquée : la porte rouvre avant l'essai suivant, pour libérer une poule coincée. Sans capteur de courant, le moteur pousse jusqu'au terme de la durée maximale ; avec, il s'arrête en moins d'une seconde (voir *Réglages matériels*) ;
   - une porte qui ne tient pas sa position n'est plus pilotée après 5 mouvements automatiques entre deux transitions (alerte `DOOR_DRIFTING`) ;
@@ -212,16 +245,16 @@ CluckControl Connect est un système domotique open source pour la gestion autom
   - l'automatisme se fige plutôt que d'agir sur une heure fantaisiste si la RTC est absente ou renvoie une date invraisemblable, avec une alerte `TIME_UNKNOWN` au bout de 5 minutes ;
   - la tâche du moteur ne fait aucun appel réseau : une connexion bloquée ne peut pas retarder l'arrêt du moteur ;
   - watchdog de tâches (`esp_task_wdt`, 30 s) : reboot automatique si une tâche critique se fige.
-- **Intégration MQTT complète** : états, commandes, Last Will Testament (`poulailler/status` online/offline), Home Assistant Discovery pour toutes les entités (cover de porte avec position réelle, fins de course, bouton, RSSI, uptime, version du firmware, horaires effectifs d'ouverture/fermeture, décalages, dernier événement, alertes).
-- **Interface web sécurisée** : authentification HTTP Basic, limitation des tentatives par adresse IP (un attaquant ne verrouille que sa propre adresse), protection anti-CSRF sur les commandes de porte et sur les mises à jour OTA.
+- **Intégration MQTT complète** : états, commandes, Last Will Testament (`poulailler/status` online/offline), Home Assistant Discovery pour toutes les entités (cover de porte avec position réelle, fins de course, bouton, RSSI, uptime, version du firmware, horaires effectifs d'ouverture/fermeture, tous les réglages, tension d'alimentation et courant max du moteur, dernier événement, alertes).
+- **Interface web sécurisée** : authentification HTTP Basic, limitation des tentatives par adresse IP (un attaquant ne verrouille que sa propre adresse), protection anti-CSRF sur les commandes de porte, les réglages et les mises à jour OTA.
 - **Résilience** : l'automatisme local continue de fonctionner même si le WiFi ou le broker MQTT est injoignable (reconnexions non bloquantes, republication complète des états au retour du broker).
 
 ## Matériel nécessaire
 
 - 1 × ESP32 (AZ-Delivery DevKit v4 ou équivalent ESP32-WROOM-32)
-- 1 × Moteur DC 12 V
+- 1 × Moteur DC 12 V (crémaillère ou corde) ou vérin électrique 12 V
 - 1 × Module pont en H L298N
-- 2 × Capteurs de fin de course (haut et bas, type interrupteur à levier)
+- 2 × Capteurs de fin de course (haut et bas, type interrupteur à levier) ; optionnels avec un vérin qui en a des internes, si un INA219 est installé
 - 1 × Bouton poussoir (contrôle manuel)
 - 1 × Alimentation adaptée pour l'ESP32 et le moteur
 - 1 × Module RTC DS3231 (optionnel mais recommandé pour la précision horaire)
@@ -271,6 +304,21 @@ Types de porte (valeur de `door_type`) :
 
 Réglage du seuil d'obstacle : activer le capteur, faire quelques courses complètes, relever le courant max du dernier mouvement, régler le seuil environ 50 % au-dessus, puis vérifier avec un carton sous la porte. L'INA219 mesure jusqu'à 3,2 A.
 
+## Alertes
+
+Affichées dans l'interface web et publiées sur `poulailler/alert` (`-` s'il n'y en a pas). Une alerte disparaît avec sa cause.
+
+| Alerte | Signification |
+|---|---|
+| `LIMIT_SWITCH_FAULT` | deux fins de course actives : court-circuit ou interrupteur en panne, mouvements refusés |
+| `DOOR_JAMMED` | 3 mouvements consécutifs en échec |
+| `OBSTACLE_DETECTED` | courant du moteur au-dessus du seuil d'obstacle, nouvelle tentative prévue |
+| `MOVEMENT_TIMEOUT` | bout de course non atteint à temps, nouvelle tentative prévue |
+| `DOOR_DRIFTING` | la porte ne tient pas sa position, automatisme arrêté jusqu'à la prochaine transition |
+| `CURRENT_SENSOR_FAULT` | INA219 activé mais muet |
+| `LOW_VOLTAGE` | alimentation sous le seuil depuis 10 s |
+| `TIME_UNKNOWN` | ni NTP ni RTC, automatisme figé |
+
 ## Évolutions matérielles envisagées
 
 - **Driver moteur moderne** (DRV8871, TB6612FNG ou BTS7960) en remplacement du L298N : chute de tension bien plus faible (le L298N perd ~2 V), moins d'échauffement, mesure de courant disponible.
@@ -291,10 +339,11 @@ Réglage du seuil d'obstacle : activer le capteur, faire quelques courses compl�
 2. Copiez `include/secrets_example.h` vers `include/secrets.h` et renseignez vos identifiants WiFi, MQTT et web, et vos coordonnées GPS (ne jamais versionner `secrets.h` !). Hors de France, réglez la règle de fuseau POSIX dans `src/config.cpp` (`timezone`) : elle gère aussi l'heure d'été.
 3. Compilez et téléversez le firmware sur l'ESP32 via PlatformIO
 4. Accédez à l'interface web via l'adresse IP de l'ESP32
+5. Réglez le type de porte, la durée max de course et le matériel installé (voir *Réglages matériels*), puis testez l'ouverture, la fermeture et un carton sous la porte
 
 ## Utilisation
 
-- Contrôle et supervision via l'interface web sécurisée (état en direct, commandes OUVRIR/FERMER/STOP, lien vers la page de mise à jour OTA)
+- Contrôle et supervision via l'interface web sécurisée (état en direct, commandes OUVRIR/FERMER/STOP, réglages, lien vers la page de mise à jour OTA) ; les commandes ne sont acceptées que si la page est ouverte par l'adresse IP
 - Intégration automatique dans Home Assistant via MQTT Discovery
 - Commandes MQTT sur `poulailler/door/cmd` : `OPEN`, `CLOSE`, `STOP`
 - Décalages lever/coucher en minutes sur `poulailler/sunrise_offset/set` et `poulailler/sunset_offset/set` (également exposés comme entités *number* dans Home Assistant)
@@ -309,7 +358,7 @@ Réglage du seuil d'obstacle : activer le capteur, faire quelques courses compl�
 Grâce au Last Will Testament et à la discovery basée sur la position réelle de la porte, Home Assistant distingue de façon fiable « fermée » de « contrôleur hors ligne ». Automatisation de sécurité recommandée :
 
 1. Vérifiez que l'**intégration MQTT** est configurée dans Home Assistant et pointe vers le même broker que l'ESP32.
-2. Après la première connexion, l'appareil **« Poulailler ESP32 »** apparaît dans *Paramètres → Appareils et services → MQTT*. Notez l'identifiant d'entité du cover de porte (typiquement `cover.porte_poulailler` — vérifiez dans *Outils de développement → États*).
+2. Après la première connexion, l'appareil **« Poulailler ESP32 »** apparaît dans *Paramètres → Appareils et services → MQTT*. Notez l'identifiant d'entité du cover de porte (`cover.porte_poulailler` ou `cover.poulailler_esp32_porte_poulailler` selon la version de Home Assistant — vérifiez dans *Outils de développement → États*).
 3. Créez une nouvelle automatisation (*Paramètres → Automatisations → Créer → Modifier en YAML*) et collez :
 
 ```yaml
@@ -333,7 +382,7 @@ action:
 mode: single
 ```
 
-Remarque : la condition « non fermée » couvre aussi l'état `unknown` (porte arrêtée à mi-course) et l'état `unavailable` — vous êtes donc alerté également si l'ESP32 est hors service à ce moment-là. Pour être prévenu plus tôt d'une panne, ajoutez :
+Remarque : la condition « non fermée » couvre aussi l'état `unknown` (porte arrêtée à mi-course) et l'état `unavailable` — vous êtes donc alerté également si l'ESP32 est hors service à ce moment-là. Si le décalage de fermeture dépasse 40 minutes, augmentez d'autant le délai de 45 minutes. Pour être prévenu plus tôt d'une panne, ajoutez :
 
 ```yaml
 alias: "Poulailler – contrôleur hors ligne"
@@ -347,6 +396,23 @@ action:
     data:
       message: "Le contrôleur du poulailler est hors ligne depuis 10 minutes."
 mode: single
+```
+
+Pour recevoir les alertes du contrôleur (porte bloquée, obstacle, tension basse...), en adaptant l'identifiant d'entité :
+
+```yaml
+alias: "Poulailler – alerte du contrôleur"
+trigger:
+  - platform: state
+    entity_id: sensor.poulailler_alerte
+condition:
+  - condition: template
+    value_template: "{{ trigger.to_state.state not in ['-', 'unknown', 'unavailable'] }}"
+action:
+  - service: notify.mobile_app_mon_telephone
+    data:
+      message: "Alerte poulailler : {{ trigger.to_state.state }}"
+mode: queued
 ```
 
 ## Licence
