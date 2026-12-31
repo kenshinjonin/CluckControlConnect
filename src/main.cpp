@@ -47,7 +47,6 @@ void setup() {
     xTaskCreatePinnedToCore(WebServerManager::webServerTask, "webServerTask", 8192, NULL, 1, NULL, 0);
     // Coeur 1 : contrôle temps réel de la porte (insensible aux à-coups de la pile réseau)
     xTaskCreatePinnedToCore(TimeManager::calculateSunriseSunsetTask, "sunriseSunsetTask", 4096, NULL, 1, NULL, 1);
-    xTaskCreatePinnedToCore(DoorController::doorScheduleTask, "doorScheduleTask", 4096, NULL, 1, NULL, 1);
     // Priorité supérieure : la boucle de sécurité doit primer sur tout le reste
     xTaskCreatePinnedToCore(DoorController::doorControlTask, "doorControlTask", 4096, NULL, 2, NULL, 1);
 

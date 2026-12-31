@@ -23,7 +23,7 @@
 // Version du firmware : publiée au démarrage sur le port série, exposée dans
 // Home Assistant (sw_version de l'appareil + capteur de diagnostic) et affichée
 // dans l'interface web. À incrémenter à chaque mise à jour OTA.
-#define FIRMWARE_VERSION "2.2.0"
+#define FIRMWARE_VERSION "2.3.0"
 
 // Identifiant de l'appareil : préfixe des topics MQTT et des identifiants Home
 // Assistant (lettres minuscules, chiffres et _ uniquement). La valeur par défaut
@@ -63,7 +63,9 @@ struct Config {
     unsigned long maxDoorMovementDuration;  // Durée max mouvement porte (ms)
     unsigned long motorReverseDeadTime;     // Temps mort imposé avant de réalimenter le moteur (ms)
     unsigned long automationRetryDelay;     // Délai avant nouvelle tentative après un mouvement en échec (ms)
-    uint8_t maxMovementFailures;            // Échecs consécutifs avant blocage de l'automatisme
+    uint8_t maxMovementFailures;            // Échecs consécutifs avant alerte DOOR_JAMMED
+    unsigned long nightRetryDelay;          // La nuit : fin d'une priorité manuelle, ou nouvel essai après blocage (ms)
+    uint8_t maxAutoMoves;                   // Mouvements automatiques aboutis entre deux transitions avant alerte DOOR_DRIFTING
 
     // Décalages appliqués au lever/coucher du soleil (minutes).
     // Valeurs par défaut au premier démarrage ; ensuite ajustables depuis Home

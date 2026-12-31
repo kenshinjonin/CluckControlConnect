@@ -9,12 +9,10 @@
  *   - Last Will Testament (poulailler/status online/offline)
  *   - Publication des états et souscription aux commandes
  *   - Home Assistant Discovery avec disponibilité
- *   - Accès PubSubClient protégé par mutex (publications multi-tâches)
+ *   - Client utilisé par la seule tâche mqttTask : aucun verrou nécessaire
  *
  * Les commandes reçues ne pilotent jamais le moteur directement : elles sont
- * déposées dans la file de DoorController. Cela évite une inversion d'ordre de
- * verrouillage (le callback s'exécute avec le mutex MQTT pris, tandis que le
- * pilotage moteur publie et prendrait donc ce même mutex).
+ * déposées dans la file de DoorController.
  */
 
 #include "mqtt_manager.h"
@@ -28,10 +26,7 @@
 static WiFiClient espClient;
 static PubSubClient mqttClient(espClient);
 
-// Mutex récursif : PubSubClient n'est pas thread-safe et les publications
-// viennent de plusieurs tâches (porte, web, MQTT).
-// Récursif car le callback (exécuté sous mutex) peut lui-même republier.
-static SemaphoreHandle_t mqttMutex = nullptr;
+volatile bool MQTTManager::connected = false;
 
 // Identifiant client unique (suffixe dérivé de l'adresse MAC)
 static char clientId[32] = "PoulaillerClient";
@@ -44,6 +39,12 @@ static const uint16_t MQTT_BUFFER_SIZE = 1024;
 // Topics MQTT
 static const char *topic_cmd = DEVICE_ID "/door/cmd";
 static const char *topic_status = DEVICE_ID "/status";
+static const char *topic_door_position = DEVICE_ID "/door/position";
+static const char *topic_limit_switch_upper = DEVICE_ID "/door/limit_switch_upper";
+static const char *topic_limit_switch_lower = DEVICE_ID "/door/limit_switch_lower";
+static const char *topic_button = DEVICE_ID "/button/state";
+static const char *topic_last_event = DEVICE_ID "/door/last_event";
+static const char *topic_alert = DEVICE_ID "/alert";
 static const char *topic_wifi = DEVICE_ID "/wifi/rssi";
 static const char *topic_uptime = DEVICE_ID "/uptime";
 static const char *topic_firmware = DEVICE_ID "/firmware";
@@ -54,29 +55,42 @@ static const char *topic_sunset_offset = DEVICE_ID "/sunset_offset";
 static const char *topic_sunrise_offset_set = DEVICE_ID "/sunrise_offset/set";
 static const char *topic_sunset_offset_set = DEVICE_ID "/sunset_offset/set";
 
+// États de la porte, avec la dernière valeur reçue par le broker (nullptr : à publier).
+// Les valeurs sont toutes des littéraux, conserver le pointeur suffit.
+struct DoorState {
+    const char *topic;
+    const char *published;
+};
+static DoorState doorStates[] = {
+    {topic_door_position, nullptr},
+    {topic_limit_switch_upper, nullptr},
+    {topic_limit_switch_lower, nullptr},
+    {topic_button, nullptr},
+    {topic_last_event, nullptr},
+    {topic_alert, nullptr},
+};
+
+// Publication retenue. Un envoi peut bloquer 10 s sur une liaison morte : le
+// watchdog est réarmé à chaque message, une série ne provoque pas de redémarrage.
+static bool publishRetained(const char *topic, const char *value) {
+    esp_task_wdt_reset();
+    return mqttClient.publish(topic, value, true);
+}
+
 void MQTTManager::init() {
-    mqttMutex = xSemaphoreCreateRecursiveMutex();
     uint64_t mac = ESP.getEfuseMac();
     snprintf(clientId, sizeof(clientId), "poulailler-%04X%08X", (uint16_t)(mac >> 32), (uint32_t)mac);
     mqttClient.setServer(config.mqttServer, config.mqttPort);
     mqttClient.setCallback(callback);
     mqttClient.setBufferSize(MQTT_BUFFER_SIZE);
-    // Délai socket court : la tentative de connexion se fait mutex pris, un
-    // broker injoignable ne doit donc pas bloquer les publications 15 secondes.
+    // Délai court : l'attente du broker doit rester loin du délai du watchdog
     mqttClient.setSocketTimeout(2);
     // Pas de connexion ici : mqttTask s'en charge de façon non bloquante,
     // le système reste fonctionnel même si le broker est injoignable au boot
 }
 
 bool MQTTManager::isConnected() {
-    return mqttClient.connected();
-}
-
-void MQTTManager::loop() {
-    if (!mqttClient.connected()) {
-        reconnect();
-    }
-    mqttClient.loop();
+    return connected;
 }
 
 // --- Réception des commandes ---
@@ -90,11 +104,11 @@ void MQTTManager::callback(char *topic, byte *payload, unsigned int length) {
 
     if (strcmp(topic, topic_cmd) == 0) {
         if (strcmp(value, "OPEN") == 0) {
-            DoorController::requestCommand(DoorCommand::Open, true);
+            DoorController::requestCommand(DoorCommand::Open);
         } else if (strcmp(value, "CLOSE") == 0) {
-            DoorController::requestCommand(DoorCommand::Close, true);
+            DoorController::requestCommand(DoorCommand::Close);
         } else if (strcmp(value, "STOP") == 0) {
-            DoorController::requestCommand(DoorCommand::Stop, true);
+            DoorController::requestCommand(DoorCommand::Stop);
         }
     } else if (strcmp(topic, topic_sunrise_offset_set) == 0 || strcmp(topic, topic_sunset_offset_set) == 0) {
         // Valeur vide ou non numérique ignorée : atoi() la lirait comme 0 et
@@ -110,7 +124,6 @@ void MQTTManager::callback(char *topic, byte *payload, unsigned int length) {
 }
 
 // Tentative de connexion unique et non bloquante, au plus une fois toutes les 5 secondes.
-// Appelée depuis loop() sous mutex (contexte mqttTask).
 void MQTTManager::reconnect() {
     static unsigned long lastAttemptTimestamp = 0;
     if (lastAttemptTimestamp != 0 && millis() - lastAttemptTimestamp < 5000) return;
@@ -132,32 +145,55 @@ void MQTTManager::reconnect() {
         mqttClient.subscribe(topic_sunset_offset_set);
         publishHADiscovery();
         publishSettings();
-        // Les publications émises pendant la coupure ont été perdues :
-        // on demande une republication complète des états de la porte.
-        DoorController::forceStatePublish();
+        // Les changements survenus pendant la coupure sont publiés par
+        // publishDoorStates(), alertes comprises.
+        for (DoorState &state : doorStates) state.published = nullptr;
+    }
+}
+
+// --- Publication des états de la porte qui ont changé ---
+void MQTTManager::publishDoorStates() {
+    const char *current[] = { // Même ordre que doorStates
+        DoorController::getDoorPosition(),
+        digitalRead(config.upperLimitSwitchPinNumber) == LOW ? "ON" : "OFF",
+        digitalRead(config.lowerLimitSwitchPinNumber) == LOW ? "ON" : "OFF",
+        digitalRead(config.buttonPinNumber) == LOW ? "ON" : "OFF",
+        DoorController::getLastEvent(),
+        DoorController::getLastAlert(),
+    };
+    static_assert(sizeof(current) / sizeof(*current) == sizeof(doorStates) / sizeof(*doorStates), "un etat par topic");
+
+    for (size_t i = 0; i < sizeof(current) / sizeof(*current); i++) {
+        DoorState &state = doorStates[i];
+        if (state.published != nullptr && strcmp(state.published, current[i]) == 0) continue;
+        // Non mémorisé en cas d'échec : nouvel essai au tour suivant
+        if (publishRetained(state.topic, current[i])) state.published = current[i];
     }
 }
 
 void MQTTManager::mqttTask(void *parameter) {
     esp_task_wdt_add(NULL);
+    unsigned long lastPublish = 0;
     for (;;) {
         esp_task_wdt_reset();
-        if (mqttMutex != nullptr && xSemaphoreTakeRecursive(mqttMutex, portMAX_DELAY) == pdTRUE) {
-            loop();
-            static unsigned long lastPublish = 0;
-            if (mqttClient.connected() && millis() - lastPublish > 60000) {
+        if (!mqttClient.connected()) reconnect();
+        mqttClient.loop();
+        connected = mqttClient.connected();
+
+        if (connected) {
+            publishDoorStates();
+            if (millis() - lastPublish > 60000) {
                 char buffer[16];
                 snprintf(buffer, sizeof(buffer), "%d", WiFi.RSSI());
-                mqttClient.publish(topic_wifi, buffer, true);
+                publishRetained(topic_wifi, buffer);
                 // Compteur 64 bits : millis() repasse par zéro tous les 49,7 jours
                 snprintf(buffer, sizeof(buffer), "%llu", (unsigned long long)(esp_timer_get_time() / 1000000));
-                mqttClient.publish(topic_uptime, buffer, true);
+                publishRetained(topic_uptime, buffer);
                 publishSettings();
                 lastPublish = millis();
             }
-            xSemaphoreGiveRecursive(mqttMutex);
         }
-        vTaskDelay(pdMS_TO_TICKS(200));
+        vTaskDelay(pdMS_TO_TICKS(50)); // Assez court pour voir passer un appui sur le bouton
     }
 }
 
@@ -167,27 +203,29 @@ void MQTTManager::mqttTask(void *parameter) {
 // inopérante sans le moindre message d'erreur.
 static void publishDiscovery(const char *component, const char *objectId, const String &payload) {
     String topic = String("homeassistant/") + component + "/" + objectId + "/config";
-    if (!mqttClient.publish(topic.c_str(), payload.c_str(), true)) {
+    if (!publishRetained(topic.c_str(), payload.c_str())) {
         Serial.printf("Discovery %s non publie (%u octets, tampon %u)\n",
                       objectId, (unsigned)payload.length(), (unsigned)MQTT_BUFFER_SIZE);
     }
 }
 
 // Publication des configurations Home Assistant Discovery.
-// Appelée depuis reconnect(), donc déjà sous mutex.
 void MQTTManager::publishHADiscovery() {
     String device = String("\"identifiers\":[\"" DEVICE_ID "_esp32_001\"],\"name\":\"Poulailler ESP32\","
                            "\"manufacturer\":\"DIY\",\"model\":\"ESP32 Poulailler\",\"sw_version\":\"") +
                     FIRMWARE_VERSION + "\"";
     String suffix = String(",\"availability_topic\":\"") + topic_status + "\",\"device\":{" + device + "}}";
 
-    // Le cover s'appuie sur poulailler/door/position (état réel des fins de course)
+    // Le cover s'appuie sur poulailler/door/position (état réel des fins de course).
+    // Une position inconnue est transmise comme telle ("None") : via state_stopped,
+    // Home Assistant afficherait « fermée » une porte bloquée pendant sa fermeture.
     publishDiscovery("cover", DEVICE_ID "_door",
         String("{\"name\":\"Porte Poulailler\",\"state_topic\":\"") + topic_door_position +
         "\",\"command_topic\":\"" + topic_cmd +
         "\",\"payload_open\":\"OPEN\",\"payload_close\":\"CLOSE\",\"payload_stop\":\"STOP\","
         "\"state_open\":\"OPEN\",\"state_closed\":\"CLOSED\",\"state_opening\":\"OPENING\","
-        "\"state_closing\":\"CLOSING\",\"state_stopped\":\"UNKNOWN\",\"device_class\":\"garage\","
+        "\"state_closing\":\"CLOSING\",\"device_class\":\"garage\","
+        "\"value_template\":\"{{ 'None' if value == 'UNKNOWN' else value }}\","
         "\"unique_id\":\"" DEVICE_ID "_door_001\"" + suffix);
 
     publishDiscovery("sensor", DEVICE_ID "_wifi_rssi",
@@ -259,38 +297,16 @@ void MQTTManager::publishHADiscovery() {
 
 // --- Publication des réglages et horaires effectifs ---
 void MQTTManager::publishSettings() {
-    if (mqttMutex == nullptr) return;
-    if (xSemaphoreTakeRecursive(mqttMutex, pdMS_TO_TICKS(500)) != pdTRUE) return;
+    char buffer[8];
+    publishRetained(topic_firmware, FIRMWARE_VERSION);
 
-    if (mqttClient.connected()) {
-        char buffer[8];
-        mqttClient.publish(topic_firmware, FIRMWARE_VERSION, true);
+    snprintf(buffer, sizeof(buffer), "%d", TimeManager::getSunriseOffset());
+    publishRetained(topic_sunrise_offset, buffer);
+    snprintf(buffer, sizeof(buffer), "%d", TimeManager::getSunsetOffset());
+    publishRetained(topic_sunset_offset, buffer);
 
-        snprintf(buffer, sizeof(buffer), "%d", TimeManager::getSunriseOffset());
-        mqttClient.publish(topic_sunrise_offset, buffer, true);
-        snprintf(buffer, sizeof(buffer), "%d", TimeManager::getSunsetOffset());
-        mqttClient.publish(topic_sunset_offset, buffer, true);
-
-        char formatted[6];
-        TimeManager::formatTime(TimeManager::getSunriseMinutes(), formatted, sizeof(formatted));
-        mqttClient.publish(topic_sunrise, formatted, true);
-        TimeManager::formatTime(TimeManager::getSunsetMinutes(), formatted, sizeof(formatted));
-        mqttClient.publish(topic_sunset, formatted, true);
-    }
-
-    xSemaphoreGiveRecursive(mqttMutex);
-}
-
-void MQTTManager::publishTopic(const char *topic, const char *value) {
-    if (mqttMutex == nullptr) return;
-
-    // Attente courte : cette fonction est appelée depuis la boucle de sécurité
-    // de la porte, qui ne doit jamais être retardée par le réseau. Une
-    // publication perdue est rattrapée par la republication sur reconnexion.
-    if (xSemaphoreTakeRecursive(mqttMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
-        if (mqttClient.connected()) {
-            mqttClient.publish(topic, value, true);
-        }
-        xSemaphoreGiveRecursive(mqttMutex);
-    }
+    TimeManager::formatTime(TimeManager::getSunriseMinutes(), buffer, sizeof(buffer));
+    publishRetained(topic_sunrise, buffer);
+    TimeManager::formatTime(TimeManager::getSunsetMinutes(), buffer, sizeof(buffer));
+    publishRetained(topic_sunset, buffer);
 }

@@ -15,15 +15,17 @@ CluckControl Connect is an open source home automation system for automated chic
 
 - **State-based sun scheduling**: the door is continuously kept in the expected state (open by day, closed by night). A missed event (reboot, network outage) is automatically caught up — the door will not stay open all night because of a missed minute.
 - **Adjustable sunrise/sunset offsets**: opening and closing times can be shifted from −120 to +120 minutes directly from Home Assistant (*Coop Opening offset* / *Coop Closing offset*). Hens go in at dusk rather than at astronomical sunset, so closing defaults to **+20 min**. Values are stored in NVS and survive reboots.
-- **Manual override**: any manual command (push button, web interface, MQTT/Home Assistant) suspends the automation until the next day/night transition.
+- **Manual override**: a manual command (push button, web interface, MQTT/Home Assistant) that contradicts the automation suspends it until the next day/night transition. At night the override expires after 30 minutes (`nightRetryDelay`), so a forgotten OPEN or STOP does not leave the coop open until morning.
 - **Safety layers**:
   - single-writer motor control: only one FreeRTOS task drives the H-bridge, every other source (MQTT, web, scheduler) goes through a command queue — no race can reverse the motor while it runs;
   - enforced dead time (`motorReverseDeadTime`, 400 ms) before re-energising the motor, so a direction reversal never stacks inrush current on top of back-EMF;
   - motor automatically stopped when a limit switch is reached;
-  - maximum movement duration (`maxDoorMovementDuration`, 22 s by default) with a `MOVEMENT_TIMEOUT` alert and a retry one minute later; after 3 consecutive failures the automation latches with a `DOOR_JAMMED` alert instead of hammering the motor;
+  - maximum movement duration (`maxDoorMovementDuration`, 22 s by default) with a `MOVEMENT_TIMEOUT` alert and a retry one minute later; after 3 consecutive failures a `DOOR_JAMMED` alert is raised: no further attempt by day, at most 3 more attempts 30 minutes apart at night;
+  - a door that does not hold its position stops being driven after 5 automatic moves between two transitions (`DOOR_DRIFTING` alert);
   - detection of the impossible "both limit switches active" state (`LIMIT_SWITCH_FAULT` alert, movements refused while the fault persists);
   - push button acts as an emergency stop while the door is moving, and is edge-triggered so a stuck or shorted button cannot cycle the motor;
-  - the automation freezes rather than acting on a bogus time if the RTC is missing or returns an implausible date;
+  - the automation freezes rather than acting on a bogus time if the RTC is missing or returns an implausible date, with a `TIME_UNKNOWN` alert after 5 minutes;
+  - the motor task makes no network call: a stalled connection cannot delay the motor stop;
   - task watchdog (`esp_task_wdt`, 30 s): automatic reboot if a critical task freezes.
 - **Full MQTT integration**: states, commands, Last Will Testament (`poulailler/status` online/offline), Home Assistant Discovery for all entities (door cover with real position, limit switches, button, RSSI, uptime, firmware version, effective opening/closing times, offsets, last event, alerts).
 - **Secured web interface**: HTTP Basic authentication, per-IP failed-attempt limiting (an attacker only locks out their own address), anti-CSRF protection on door commands and OTA updates.
@@ -89,7 +91,7 @@ CluckControl Connect is an open source home automation system for automated chic
 - Sunrise/sunset offsets in minutes on `poulailler/sunrise_offset/set` and `poulailler/sunset_offset/set` (also exposed as *number* entities in Home Assistant)
 - OTA updates via `/update` (same credentials and anti-CSRF checks as door commands; the door is stopped before the reboot). Remember to bump `FIRMWARE_VERSION` in `include/config.h` — it is reported in the *Firmware* sensor and in the device info panel.
 - Several coops on the same broker: build each extra board with `build_flags = -DDEVICE_ID=\"poulailler2\"` (lowercase, digits, `_`). It prefixes every MQTT topic and Home Assistant ID; the default `poulailler` keeps existing topics and entities.
-- Unit tests of the pure logic (day/night decision, login lockout) run on the PC, no ESP32 needed: `pio test -e native`.
+- Tests run on the PC, no ESP32 needed: `pio test -e native`. `test_door` runs the real door, time and MQTT code against a simulated door, broker and clock (requires Linux).
 - Network hardening (no code): the WiFi, MQTT and web passwords can be read from the flash by anyone with USB access to the coop, and HTTP Basic / MQTT on port 1883 travel unencrypted. Put the board on an isolated IoT SSID, restrict its MQTT user to `poulailler/#` and `homeassistant/#` (write access to `poulailler/door/cmd` is needed to clear retained commands), and use a web password unique to this device.
 
 ## Home Assistant: "door not closed after sunset" alert
@@ -121,7 +123,7 @@ action:
 mode: single
 ```
 
-Note: the `not closed` condition also matches the `unavailable` state — you are alerted too if the ESP32 is down at that time. To be warned earlier about outages, add:
+Note: the `not closed` condition also matches the `unknown` state (door stopped half-way) and the `unavailable` state — you are alerted too if the ESP32 is down at that time. To be warned earlier about outages, add:
 
 ```yaml
 alias: "Coop – controller offline"
@@ -167,15 +169,17 @@ CluckControl Connect est un système domotique open source pour la gestion autom
 
 - **Asservissement jour/nuit basé sur l'état** : la porte est maintenue en continu dans l'état attendu (ouverte le jour, fermée la nuit). Un événement manqué (reboot, coupure réseau) est rattrapé automatiquement — la porte ne restera pas ouverte toute la nuit pour une minute ratée.
 - **Temporisations réglables autour du lever/coucher** : les horaires d'ouverture et de fermeture sont décalables de −120 à +120 minutes directement depuis Home Assistant (*Poulailler Décalage ouverture* / *Poulailler Décalage fermeture*). Les poules rentrent à la tombée du jour et non au coucher astronomique : la fermeture est donc décalée de **+20 min** par défaut. Les valeurs sont conservées en NVS et survivent aux redémarrages.
-- **Priorité manuelle** : toute commande manuelle (bouton poussoir, interface web, MQTT/Home Assistant) suspend l'automatisme jusqu'à la prochaine transition jour/nuit.
+- **Priorité manuelle** : une commande manuelle (bouton poussoir, interface web, MQTT/Home Assistant) qui contredit l'automatisme le suspend jusqu'à la prochaine transition jour/nuit. La nuit, cette priorité expire au bout de 30 minutes (`nightRetryDelay`) : un « ouvrir » ou un « stop » oublié ne laisse pas le poulailler ouvert jusqu'au matin.
 - **Sécurités** :
   - pilotage moteur à écrivain unique : une seule tâche FreeRTOS commande le pont en H, toutes les autres sources (MQTT, web, asservissement) passent par une file de commandes — aucune course ne peut inverser le moteur en pleine course ;
   - temps mort imposé (`motorReverseDeadTime`, 400 ms) avant toute réalimentation du moteur, pour ne jamais cumuler courant d'appel et force contre-électromotrice lors d'une inversion ;
   - arrêt automatique du moteur à l'atteinte d'une fin de course ;
-  - durée maximale de mouvement (`maxDoorMovementDuration`, 22 s par défaut) avec alerte `MOVEMENT_TIMEOUT` et nouvelle tentative une minute plus tard ; après 3 échecs consécutifs, l'automatisme se verrouille avec une alerte `DOOR_JAMMED` au lieu de s'acharner sur le moteur ;
+  - durée maximale de mouvement (`maxDoorMovementDuration`, 22 s par défaut) avec alerte `MOVEMENT_TIMEOUT` et nouvelle tentative une minute plus tard ; après 3 échecs consécutifs, alerte `DOOR_JAMMED` : plus aucun essai le jour, au plus 3 essais supplémentaires espacés de 30 minutes la nuit ;
+  - une porte qui ne tient pas sa position n'est plus pilotée après 5 mouvements automatiques entre deux transitions (alerte `DOOR_DRIFTING`) ;
   - détection de l'état impossible « deux fins de course actives » (alerte `LIMIT_SWITCH_FAULT`, mouvements refusés tant que la panne persiste) ;
   - le bouton poussoir sert d'arrêt d'urgence pendant un mouvement, et est déclenché sur front afin qu'un bouton collé ou un fil en court-circuit ne puisse pas faire cycler le moteur ;
-  - l'automatisme se fige plutôt que d'agir sur une heure fantaisiste si la RTC est absente ou renvoie une date invraisemblable ;
+  - l'automatisme se fige plutôt que d'agir sur une heure fantaisiste si la RTC est absente ou renvoie une date invraisemblable, avec une alerte `TIME_UNKNOWN` au bout de 5 minutes ;
+  - la tâche du moteur ne fait aucun appel réseau : une connexion bloquée ne peut pas retarder l'arrêt du moteur ;
   - watchdog de tâches (`esp_task_wdt`, 30 s) : reboot automatique si une tâche critique se fige.
 - **Intégration MQTT complète** : états, commandes, Last Will Testament (`poulailler/status` online/offline), Home Assistant Discovery pour toutes les entités (cover de porte avec position réelle, fins de course, bouton, RSSI, uptime, version du firmware, horaires effectifs d'ouverture/fermeture, décalages, dernier événement, alertes).
 - **Interface web sécurisée** : authentification HTTP Basic, limitation des tentatives par adresse IP (un attaquant ne verrouille que sa propre adresse), protection anti-CSRF sur les commandes de porte et sur les mises à jour OTA.
@@ -241,7 +245,7 @@ CluckControl Connect est un système domotique open source pour la gestion autom
 - Décalages lever/coucher en minutes sur `poulailler/sunrise_offset/set` et `poulailler/sunset_offset/set` (également exposés comme entités *number* dans Home Assistant)
 - Mises à jour OTA via `/update` (mêmes identifiants et même protection anti-CSRF que les commandes ; la porte est arrêtée avant le redémarrage). Pensez à incrémenter `FIRMWARE_VERSION` dans `include/config.h` : la valeur est remontée dans le capteur *Firmware* et dans la fiche de l'appareil.
 - Plusieurs poulaillers sur le même broker : compilez chaque boîtier supplémentaire avec `build_flags = -DDEVICE_ID=\"poulailler2\"` (minuscules, chiffres, `_`). Ce préfixe s'applique à tous les topics MQTT et identifiants Home Assistant ; la valeur par défaut `poulailler` conserve les topics et entités existants.
-- Tests unitaires de la logique pure (décision jour/nuit, blocage des mots de passe), sur PC sans ESP32 : `pio test -e native`.
+- Tests sur PC, sans ESP32 : `pio test -e native`. `test_door` fait tourner le vrai code de la porte, de l'heure et de MQTT face à une porte, un broker et une horloge simulés (Linux requis).
 - Durcissement réseau (sans code) : les mots de passe WiFi, MQTT et web se lisent dans la flash par quiconque branche un câble USB au poulailler, et HTTP Basic / MQTT sur le port 1883 circulent en clair. Placez le boîtier sur un SSID IoT isolé, limitez son utilisateur MQTT à `poulailler/#` et `homeassistant/#` (l'écriture sur `poulailler/door/cmd` est nécessaire pour effacer les commandes retenues), et utilisez un mot de passe web propre à ce boîtier.
 
 ## Home Assistant : alerte « porte non fermée après le coucher »
@@ -273,7 +277,7 @@ action:
 mode: single
 ```
 
-Remarque : la condition « non fermée » couvre aussi l'état `unavailable` — vous êtes donc alerté également si l'ESP32 est hors service à ce moment-là. Pour être prévenu plus tôt d'une panne, ajoutez :
+Remarque : la condition « non fermée » couvre aussi l'état `unknown` (porte arrêtée à mi-course) et l'état `unavailable` — vous êtes donc alerté également si l'ESP32 est hors service à ce moment-là. Pour être prévenu plus tôt d'une panne, ajoutez :
 
 ```yaml
 alias: "Poulailler – contrôleur hors ligne"

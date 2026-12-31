@@ -106,6 +106,7 @@ footer{margin:20px;text-align:center;color:#888;font-size:.85em}
 <button onclick="cmd('OPEN')">Ouvrir</button>
 <button onclick="cmd('CLOSE')">Fermer</button>
 <button onclick="cmd('STOP')">Stop</button>
+<div id='cmdError' class='offline' role='alert'></div>
 </div>
 <p><a href='/update'>Mise a jour OTA</a></p>
 </section>
@@ -114,7 +115,10 @@ footer{margin:20px;text-align:center;color:#888;font-size:.85em}
 function cmd(a){
   fetch('/cmd',{method:'POST',
     headers:{'X-Coop-Request':'1','Content-Type':'application/x-www-form-urlencoded'},
-    body:'action='+a}).then(refresh);
+    body:'action='+a})
+  .then(r=>r.ok?'':r.text().then(t=>'Commande refusee : '+t))
+  .catch(()=>'Commande non transmise : controleur injoignable')
+  .then(m=>{set('cmdError',m);refresh();});
 }
 function set(id,v){document.getElementById(id).textContent=v;}
 function refresh(){
@@ -242,16 +246,20 @@ void WebServerManager::setupRoutes() {
     server.on("/cmd", HTTP_POST, []() {
         if (!isAuthenticated(server)) return;
         if (!isTrustedRequest(server)) {
-            server.send(403, "text/plain", "Requete refusee");
+            server.send(403, "text/plain", "ouvrez cette page par l'adresse IP du boitier");
             return;
         }
-        if (server.hasArg("action")) {
-            String action = server.arg("action");
-            if (action == "OPEN") DoorController::requestCommand(DoorCommand::Open, true);
-            else if (action == "CLOSE") DoorController::requestCommand(DoorCommand::Close, true);
-            else if (action == "STOP") DoorController::requestCommand(DoorCommand::Stop, true);
+        String action = server.arg("action");
+        DoorCommand cmd;
+        if (action == "OPEN") cmd = DoorCommand::Open;
+        else if (action == "CLOSE") cmd = DoorCommand::Close;
+        else if (action == "STOP") cmd = DoorCommand::Stop;
+        else {
+            server.send(400, "text/plain", "action inconnue");
+            return;
         }
-        server.send(204);
+        if (DoorController::requestCommand(cmd)) server.send(204);
+        else server.send(503, "text/plain", "controleur occupe, reessayez");
     });
 
     server.on("/update", HTTP_GET, []() {
@@ -279,7 +287,7 @@ void WebServerManager::setupRoutes() {
         server.send(200, "text/plain", "OK");
         // Porte arrêtée avant le redémarrage : un reset en mouvement laisserait
         // le moteur sans surveillance le temps du démarrage.
-        DoorController::requestCommand(DoorCommand::Stop, true);
+        DoorController::requestCommand(DoorCommand::Stop);
         vTaskDelay(pdMS_TO_TICKS(1000));
         ESP.restart();
     }, []() {

@@ -45,6 +45,8 @@ Config config = {
     .motorReverseDeadTime = 400,      // Roue libre imposée avant réalimentation (ms)
     .automationRetryDelay = 60000,    // Attente avant nouvelle tentative après échec (ms)
     .maxMovementFailures = 3,         // Échecs consécutifs avant blocage (alerte DOOR_JAMMED)
+    .nightRetryDelay = 1800000,       // 30 min : une porte ouverte la nuit expose les poules
+    .maxAutoMoves = 5,                // Au-delà, la porte ne tient pas sa position
 
     // === Décalages lever/coucher (minutes, ajustables ensuite depuis Home Assistant) ===
     .defaultSunriseOffsetMinutes = 0,  // Ouverture à l'heure du lever

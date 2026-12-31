@@ -8,8 +8,7 @@
  *   - Initialisation du matériel (broches, moteur, fins de course)
  *   - File de commandes : le moteur n'est piloté que par doorControlTask
  *   - Sécurités : fins de course, durée max de mouvement, panne de fin de course
- *   - Publication des états sur MQTT
- *   - Tâche d'asservissement jour/nuit selon le lever/coucher du soleil
+ *   - Asservissement jour/nuit selon le lever/coucher du soleil
  */
 
 #include "door_controller.h"
@@ -18,36 +17,30 @@
 #include "daytime.h"
 #include <Arduino.h>
 #include "time_manager.h"
-#include "mqtt_manager.h"
 
-// --- File de commandes (seule interface d'écriture depuis les autres tâches) ---
-struct DoorRequest {
-    DoorCommand cmd;
-    bool manual;
-};
+// File de commandes : seule interface d'écriture depuis les autres tâches
 static QueueHandle_t commandQueue = nullptr;
 
-// --- Cache de publication : touché uniquement par doorControlTask ---
-static int prevUpperLimit = -1;
-static int prevLowerLimit = -1;
-static int prevButtonState = -1;
-static const char *prevDoorPosition = nullptr;
+static const unsigned long SCHEDULE_PERIOD = 30000;        // Asservissement jour/nuit (ms)
+static const unsigned long TIME_UNKNOWN_DELAY = 300000;    // Délai laissé à NTP avant alerte (ms)
 
 const char *volatile DoorController::lastEvent = "-";
-const char *volatile DoorController::lastAlert = "-";
 
 volatile bool DoorController::isDoorMoving = false;
 volatile bool DoorController::previousDoorDirectionUp = true;
 volatile bool DoorController::limitSwitchFault = false;
-volatile bool DoorController::manualOverride = false;
-volatile bool DoorController::forceRepublish = false;
+volatile bool DoorController::timeUnknown = false;
+volatile uint8_t DoorController::movementFailureCount = 0;
+volatile uint8_t DoorController::autoMoveCount = 0;
 
+bool DoorController::manualOverride = false;
+unsigned long DoorController::manualOverrideSince = 0;
+bool DoorController::automaticMove = false;
 unsigned long DoorController::lastButtonPressTimestamp = 0;
 unsigned long DoorController::doorMovementStartTimestamp = 0;
 unsigned long DoorController::lastMotorStopTimestamp = 0;
 unsigned long DoorController::automationPausedSince = 0;
 bool DoorController::automationPaused = false;
-uint8_t DoorController::movementFailureCount = 0;
 int DoorController::limitFaultReadCount = 0;
 bool DoorController::lastDaytime = false;
 bool DoorController::daytimeInitialized = false;
@@ -55,7 +48,17 @@ bool DoorController::daytimeInitialized = false;
 // --- Accesseurs ---
 bool DoorController::getIsDoorMoving() { return isDoorMoving; }
 const char *DoorController::getLastEvent() { return lastEvent; }
-const char *DoorController::getLastAlert() { return lastAlert; }
+
+// Alerte déduite de l'état courant, la plus grave d'abord : elle ne peut ni
+// rester affichée après la panne, ni être masquée par une autre.
+const char *DoorController::getLastAlert() {
+    if (limitSwitchFault) return "LIMIT_SWITCH_FAULT";
+    if (movementFailureCount >= config.maxMovementFailures) return "DOOR_JAMMED";
+    if (movementFailureCount > 0) return "MOVEMENT_TIMEOUT";
+    if (autoMoveCount >= config.maxAutoMoves) return "DOOR_DRIFTING";
+    if (timeUnknown) return "TIME_UNKNOWN";
+    return "-";
+}
 
 // Position déduite des fins de course : lecture GPIO pure, appelable depuis n'importe quelle tâche
 const char *DoorController::getDoorPosition() {
@@ -82,63 +85,19 @@ void DoorController::init() {
     pinMode(config.motorInput1PinNumber, OUTPUT);
     pinMode(config.motorInput2PinNumber, OUTPUT);
 
-    commandQueue = xQueueCreate(8, sizeof(DoorRequest));
+    commandQueue = xQueueCreate(8, sizeof(DoorCommand));
 
     stop();
 }
 
 // --- Dépôt d'une commande dans la file ---
-bool DoorController::requestCommand(DoorCommand cmd, bool manual) {
+bool DoorController::requestCommand(DoorCommand cmd) {
     if (commandQueue == nullptr) return false;
-    DoorRequest request = {cmd, manual};
-    if (xQueueSend(commandQueue, &request, 0) != pdTRUE) {
+    if (xQueueSend(commandQueue, &cmd, 0) != pdTRUE) {
         Serial.println("File de commandes pleine, commande ignoree");
         return false;
     }
     return true;
-}
-
-void DoorController::forceStatePublish() {
-    forceRepublish = true;
-}
-
-// --- Publication MQTT des états (appelée uniquement depuis doorControlTask) ---
-void DoorController::publishAllDoorStates() {
-    if (forceRepublish) {
-        // Reconnexion MQTT : le cache est vidé pour tout republier
-        prevUpperLimit = -1;
-        prevLowerLimit = -1;
-        prevButtonState = -1;
-        prevDoorPosition = nullptr;
-        forceRepublish = false;
-    }
-
-    int upper = digitalRead(config.upperLimitSwitchPinNumber);
-    int lower = digitalRead(config.lowerLimitSwitchPinNumber);
-    if (upper != prevUpperLimit) {
-        MQTTManager::publishTopic(topic_limit_switch_upper, upper == LOW ? "ON" : "OFF");
-        prevUpperLimit = upper;
-    }
-    if (lower != prevLowerLimit) {
-        MQTTManager::publishTopic(topic_limit_switch_lower, lower == LOW ? "ON" : "OFF");
-        prevLowerLimit = lower;
-    }
-
-    const char *pos = getDoorPosition();
-    if (prevDoorPosition == nullptr || strcmp(pos, prevDoorPosition) != 0) {
-        MQTTManager::publishTopic(topic_door_position, pos);
-        prevDoorPosition = pos;
-    }
-}
-
-void DoorController::setEvent(const char *event) {
-    lastEvent = event;
-    MQTTManager::publishTopic(topic_last_event, event);
-}
-
-void DoorController::setAlert(const char *alert) {
-    lastAlert = alert;
-    MQTTManager::publishTopic(topic_alert, alert);
 }
 
 // --- Temps mort avant réalimentation du moteur ---
@@ -168,8 +127,7 @@ void DoorController::open() {
     isDoorMoving = true;
     previousDoorDirectionUp = true;
     doorMovementStartTimestamp = millis();
-    setEvent("OPEN");
-    publishAllDoorStates();
+    lastEvent = "OPEN";
 }
 
 // --- Commande de fermeture de la porte ---
@@ -187,8 +145,7 @@ void DoorController::close() {
     isDoorMoving = true;
     previousDoorDirectionUp = false;
     doorMovementStartTimestamp = millis();
-    setEvent("CLOSE");
-    publishAllDoorStates();
+    lastEvent = "CLOSE";
 }
 
 // --- Arrêt du moteur de la porte ---
@@ -198,17 +155,13 @@ void DoorController::stop() {
     digitalWrite(config.motorInput2PinNumber, LOW);
     lastMotorStopTimestamp = millis();
     isDoorMoving = false;
-    setEvent("STOP");
-    publishAllDoorStates();
+    lastEvent = "STOP";
 }
 
 // --- Gestion du bouton poussoir ---
 void DoorController::handleButtonPress() {
+    static int prevButtonState = -1; // -1 : un bouton déjà enfoncé au démarrage est ignoré
     int buttonState = digitalRead(config.buttonPinNumber);
-
-    if (buttonState != prevButtonState) {
-        MQTTManager::publishTopic(topic_button, buttonState == LOW ? "ON" : "OFF");
-    }
 
     // Déclenchement sur front descendant franc uniquement. Un bouton maintenu,
     // un contact collé ou un fil pincé (humidité dans le boîtier) doit rester
@@ -222,23 +175,37 @@ void DoorController::handleButtonPress() {
     lastButtonPressTimestamp = millis();
 
     Serial.println("Appui sur le bouton detecte");
-    manualOverride = true;
 
+    DoorCommand cmd;
     if (isDoorMoving) {
-        // Porte en mouvement : le bouton sert d'arrêt d'urgence
-        stop();
-        return;
-    }
-
-    bool upperLimitActive = digitalRead(config.upperLimitSwitchPinNumber) == LOW;
-    bool lowerLimitActive = digitalRead(config.lowerLimitSwitchPinNumber) == LOW;
-    if (upperLimitActive) {
-        close();
-    } else if (lowerLimitActive) {
-        open();
+        cmd = DoorCommand::Stop; // Porte en mouvement : arrêt d'urgence
+    } else if (digitalRead(config.upperLimitSwitchPinNumber) == LOW) {
+        cmd = DoorCommand::Close;
+    } else if (digitalRead(config.lowerLimitSwitchPinNumber) == LOW) {
+        cmd = DoorCommand::Open;
     } else {
         // Porte arrêtée à mi-course : repartir dans le sens inverse du dernier mouvement
-        previousDoorDirectionUp ? close() : open();
+        cmd = previousDoorDirectionUp ? DoorCommand::Close : DoorCommand::Open;
+    }
+    handleManualCommand(cmd);
+}
+
+// --- Commande manuelle (bouton, web, MQTT) ---
+// Elle ne suspend l'automatisme que si elle le contredit : un « fermer » de nuit
+// qui rencontre un obstacle bénéficie ainsi des nouvelles tentatives.
+void DoorController::handleManualCommand(DoorCommand cmd) {
+    DoorCommand expected = lastDaytime ? DoorCommand::Open : DoorCommand::Close;
+    manualOverride = !daytimeInitialized || cmd != expected;
+    manualOverrideSince = millis();
+    automationPaused = false;
+    movementFailureCount = 0;
+    autoMoveCount = 0;
+    automaticMove = false;
+
+    switch (cmd) {
+        case DoorCommand::Open:  open();  break;
+        case DoorCommand::Close: close(); break;
+        case DoorCommand::Stop:  stop();  break;
     }
 }
 
@@ -257,10 +224,7 @@ void DoorController::checkDoorMovementSafety() {
         stop();
         movementFailureCount = 0;
         automationPaused = false;
-        if (strcmp((const char *)lastAlert, "MOVEMENT_TIMEOUT") == 0 ||
-            strcmp((const char *)lastAlert, "DOOR_JAMMED") == 0) {
-            setAlert("-");
-        }
+        if (automaticMove && autoMoveCount < config.maxAutoMoves) autoMoveCount++;
         return;
     }
 
@@ -268,18 +232,9 @@ void DoorController::checkDoorMovementSafety() {
         Serial.println("Duree max de mouvement depassee, arret de securite du moteur");
         stop();
         movementFailureCount++;
-        if (movementFailureCount >= config.maxMovementFailures) {
-            // Blocage avéré : on cesse de solliciter le moteur et on laisse
-            // Home Assistant alerter. L'automatisme reprendra à la prochaine
-            // transition jour/nuit ou sur commande manuelle.
-            manualOverride = true;
-            setAlert("DOOR_JAMMED");
-        } else {
-            // Obstacle passager (branche, givre) : nouvelle tentative différée
-            automationPaused = true;
-            automationPausedSince = millis();
-            setAlert("MOVEMENT_TIMEOUT");
-        }
+        // Nouvelle tentative différée, décidée par runSchedule()
+        automationPaused = true;
+        automationPausedSince = millis();
     }
 }
 
@@ -298,93 +253,101 @@ void DoorController::checkLimitSwitchFault() {
             if (isDoorMoving) {
                 stop();
             }
-            setAlert("LIMIT_SWITCH_FAULT");
             Serial.println("Panne fins de course : haut et bas actifs simultanement");
         }
     } else {
         limitFaultReadCount = 0;
         if (limitSwitchFault) {
             limitSwitchFault = false;
-            setAlert("-");
             Serial.println("Panne fins de course disparue, mouvements reautorises");
         }
     }
 }
 
-// --- Tâche FreeRTOS : pilotage moteur, bouton et sécurités ---
+// --- Asservissement jour/nuit de la porte ---
+// Logique basée sur l'état plutôt que sur l'instant exact du lever/coucher :
+// un événement manqué (reboot, tâche retardée) est rattrapé au cycle suivant.
+void DoorController::runSchedule() {
+    int sunriseTime = TimeManager::getSunriseMinutes();
+    int sunsetTime = TimeManager::getSunsetMinutes();
+    int currentTime = TimeManager::getCurrentTimeMinutes();
+
+    // Horaires indisponibles (RTC absente, date ou éphémérides invalides) :
+    // l'automatisme reste gelé plutôt que d'agir sur une heure fantaisiste.
+    if (sunriseTime < 0 || sunsetTime < 0 || currentTime < 0) {
+        if (millis() >= TIME_UNKNOWN_DELAY) timeUnknown = true;
+        return;
+    }
+    timeUnknown = false;
+
+    bool daytime = isDaytime(sunriseTime, sunsetTime, currentTime);
+    if (!daytimeInitialized || daytime != lastDaytime) {
+        // Transition jour/nuit : l'automatisme reprend la main
+        if (daytimeInitialized) {
+            manualOverride = false;
+            automationPaused = false;
+            movementFailureCount = 0;
+            autoMoveCount = 0;
+        }
+        lastDaytime = daytime;
+        daytimeInitialized = true;
+    }
+
+    if (isDoorMoving || limitSwitchFault) return;
+
+    // Porte en place, y compris remise à la main : plus de blocage à signaler
+    if (digitalRead(daytime ? config.upperLimitSwitchPinNumber : config.lowerLimitSwitchPinNumber) == LOW) {
+        movementFailureCount = 0;
+        automationPaused = false;
+        return;
+    }
+
+    // Une priorité manuelle expire la nuit : un « ouvrir » ou un « stop » oublié
+    // laisserait sinon la porte ouverte aux prédateurs jusqu'au matin.
+    if (manualOverride && !daytime && millis() - manualOverrideSince >= config.nightRetryDelay) {
+        manualOverride = false;
+    }
+    if (manualOverride) return;
+
+    // Moteur relancé sans fin par une porte qui ne tient pas sa position
+    if (autoMoveCount >= config.maxAutoMoves) return;
+
+    // Blocage avéré : quelques essais espacés la nuit, aucun le jour. Le nombre
+    // est borné pour ne pas griller le moteur si une fin de course est en panne.
+    bool jammed = movementFailureCount >= config.maxMovementFailures;
+    if (jammed && (daytime || movementFailureCount >= 2 * config.maxMovementFailures)) return;
+
+    unsigned long retryDelay = jammed ? config.nightRetryDelay : config.automationRetryDelay;
+    if (automationPaused && millis() - automationPausedSince < retryDelay) return;
+    automationPaused = false;
+
+    automaticMove = true;
+    daytime ? open() : close();
+}
+
+// --- Tâche FreeRTOS : pilotage moteur, bouton, sécurités et asservissement ---
 // Seule tâche autorisée à écrire sur les sorties du pont en H.
 void DoorController::doorControlTask(void *parameter) {
     esp_task_wdt_add(NULL);
+    unsigned long lastSchedule = millis() - SCHEDULE_PERIOD;
     for (;;) {
         esp_task_wdt_reset();
 
         checkLimitSwitchFault();
         handleButtonPress();
 
-        DoorRequest request;
-        while (commandQueue != nullptr && xQueueReceive(commandQueue, &request, 0) == pdTRUE) {
-            if (request.manual) {
-                manualOverride = true;
-            }
-            switch (request.cmd) {
-                case DoorCommand::Open:  open();  break;
-                case DoorCommand::Close: close(); break;
-                case DoorCommand::Stop:  stop();  break;
-            }
+        DoorCommand cmd;
+        while (commandQueue != nullptr && xQueueReceive(commandQueue, &cmd, 0) == pdTRUE) {
+            handleManualCommand(cmd);
+        }
+
+        if (millis() - lastSchedule >= SCHEDULE_PERIOD) {
+            lastSchedule = millis();
+            runSchedule();
         }
 
         checkDoorMovementSafety();
-        publishAllDoorStates();
 
         vTaskDelay(pdMS_TO_TICKS(50)); // Vérification toutes les 50 ms
-    }
-}
-
-// --- Tâche FreeRTOS : asservissement jour/nuit de la porte ---
-// Logique basée sur l'état plutôt que sur l'instant exact du lever/coucher :
-// un événement manqué (reboot, tâche retardée) est rattrapé au cycle suivant.
-// Une commande manuelle suspend l'automatisme jusqu'à la prochaine transition.
-void DoorController::doorScheduleTask(void *parameter) {
-    esp_task_wdt_add(NULL);
-    for (;;) {
-        esp_task_wdt_reset();
-
-        int sunriseTime = TimeManager::getSunriseMinutes();
-        int sunsetTime = TimeManager::getSunsetMinutes();
-        int currentTime = TimeManager::getCurrentTimeMinutes();
-
-        // Horaires indisponibles (RTC absente, date ou éphémérides invalides) :
-        // l'automatisme reste gelé plutôt que d'agir sur une heure fantaisiste.
-        if (sunriseTime >= 0 && sunsetTime >= 0 && currentTime >= 0) {
-            bool daytime = isDaytime(sunriseTime, sunsetTime, currentTime);
-
-            if (!daytimeInitialized) {
-                lastDaytime = daytime;
-                daytimeInitialized = true;
-            }
-            if (daytime != lastDaytime) {
-                // Transition jour/nuit : l'automatisme reprend la main
-                manualOverride = false;
-                automationPaused = false;
-                movementFailureCount = 0;
-                lastDaytime = daytime;
-            }
-
-            if (automationPaused && millis() - automationPausedSince >= config.automationRetryDelay) {
-                automationPaused = false;
-            }
-
-            if (!manualOverride && !automationPaused && !isDoorMoving && !limitSwitchFault) {
-                bool doorOpen = digitalRead(config.upperLimitSwitchPinNumber) == LOW;
-                bool doorClosed = digitalRead(config.lowerLimitSwitchPinNumber) == LOW;
-                if (daytime && !doorOpen) {
-                    requestCommand(DoorCommand::Open, false);
-                } else if (!daytime && !doorClosed) {
-                    requestCommand(DoorCommand::Close, false);
-                }
-            }
-        }
-
-        watchdogDelay(30000); // Vérification toutes les 30 secondes
     }
 }
