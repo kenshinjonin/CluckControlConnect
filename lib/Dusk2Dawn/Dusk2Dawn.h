@@ -8,7 +8,6 @@ public:
     Dusk2Dawn(float latitude, float longitude, float timezone);
     int sunrise(int year, int month, int day, bool isDST);
     int sunset(int year, int month, int day, bool isDST);
-    static bool min2str(char *str, int minutes);
 
 private:
     float _latitude;
@@ -32,7 +31,6 @@ private:
     float fractionOfCentury(float jd);
     float radToDeg(float rad);
     float degToRad(float deg);
-    static bool zeroPadTime(char *str, byte digit);
 };
 
 #endif // DUSK2DAWN_H

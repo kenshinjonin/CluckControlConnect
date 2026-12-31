@@ -123,12 +123,6 @@ void TimeManager::calculateSunriseSunset() {
     time_t utcMidnight = now - (utc.tm_hour * 3600 + utc.tm_min * 60 + utc.tm_sec);
     rawSunriseMinutes = localMinutesOf(utcMidnight + sunriseUtc * 60);
     rawSunsetMinutes = localMinutesOf(utcMidnight + sunsetUtc * 60);
-
-    // Affichage des horaires effectifs, décalages utilisateur inclus
-    char sunriseTime[6], sunsetTime[6];
-    formatTime(getSunriseMinutes(), sunriseTime, sizeof(sunriseTime));
-    formatTime(getSunsetMinutes(), sunsetTime, sizeof(sunsetTime));
-    Serial.printf("Ouverture: %s | Fermeture: %s\n", sunriseTime, sunsetTime);
 }
 
 // --- Horaires effectifs, décalages utilisateur appliqués ---
@@ -191,11 +185,10 @@ int TimeManager::getCurrentTimeMinutes() {
     return localMinutesOf(now);
 }
 
-// --- Tâche FreeRTOS : recopie de l'heure NTP dans la RTC ---
+// --- Tâche FreeRTOS : recopie de l'heure NTP dans la RTC, éphémérides ---
 void TimeManager::updateTimeTask(void *parameter) {
     esp_task_wdt_add(NULL);
     for (;;) {
-        esp_task_wdt_reset();
         if (ntpSynced) {
             ntpSynced = false;
             time_t now = time(nullptr);
@@ -205,19 +198,9 @@ void TimeManager::updateTimeTask(void *parameter) {
                 rtc.adjust(DateTime((uint32_t)now));
             }
         }
-        watchdogDelay(60000);
-    }
-}
-
-// --- Tâche FreeRTOS : calcul lever/coucher du soleil ---
-void TimeManager::calculateSunriseSunsetTask(void *parameter) {
-    esp_task_wdt_add(NULL);
-    for (;;) {
-        esp_task_wdt_reset();
+        // Chaque minute : suit la date, l'heure d'été et l'arrivée de NTP
         calculateSunriseSunset();
-        // Recalcul horaire (changement de date, heure d'été) ; toutes les
-        // minutes tant que l'heure n'est pas connue, pour reprendre dès NTP.
-        watchdogDelay(rawSunriseMinutes < 0 ? 60000 : 3600000);
+        watchdogDelay(60000);
     }
 }
 

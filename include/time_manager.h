@@ -9,7 +9,7 @@
  *   - Fuseau horaire et heure d'été gérés nativement (règle POSIX)
  *   - Calcul lever/coucher du soleil
  *   - Décalages configurables appliqués au lever/coucher (persistés en NVS)
- *   - Tâches FreeRTOS pour la mise à jour
+ *   - Tâche FreeRTOS pour la mise à jour
  */
 
 #pragma once
@@ -42,7 +42,6 @@ public:
     static void setMinOpening(int minutes);
 
     static void updateTimeTask(void *parameter);
-    static void calculateSunriseSunsetTask(void *parameter);
     static void formatTime(int timeInMinutes, char *buffer, size_t size);
 
 private:

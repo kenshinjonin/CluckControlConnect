@@ -123,19 +123,3 @@ float Dusk2Dawn::radToDeg(float rad) {
 float Dusk2Dawn::degToRad(float deg) {
   return deg * PI / 180.0;
 }
-
-bool Dusk2Dawn::min2str(char *str, int minutes) {
-  int hours = minutes / 60;
-  minutes = minutes % 60;
-  if (hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59) {
-    sprintf(str, "%02d:%02d", hours, minutes);
-    return true;
-  }
-  return false;
-}
-
-bool Dusk2Dawn::zeroPadTime(char *str, byte digit) {
-  if (digit < 0 || digit > 99) return false;
-  sprintf(str, "%02d", digit);
-  return true;
-}

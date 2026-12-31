@@ -161,7 +161,6 @@ static void boot(const char *localTime, double position) {
     MQTTManager::init();
     addTask(DoorController::doorControlTask);
     addTask(TimeManager::updateTimeTask);
-    addTask(TimeManager::calculateSunriseSunsetTask);
     addTask(MQTTManager::mqttTask);
 }
 static void press() { pressed = true; run(0.15); pressed = false; }
@@ -195,7 +194,6 @@ void test_full_year() {
         for (int week = 0; week < 51; week++) {
             for (int i = 0; i < 288; i++) {
                 run(300);
-                if (week > 0 && i < 13) continue; // Éphémérides recalculées dans l'heure après le saut
                 int t = TimeManager::getCurrentTimeMinutes(), open = TimeManager::getSunriseMinutes(), close = TimeManager::getSunsetMinutes();
                 if (t >= open + 2 && t < close) EXPECT(isUp());
                 if (t < open || t >= close + 2) EXPECT(isDown());
